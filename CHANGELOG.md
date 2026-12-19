@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.0 (2026-12-19)
+
+Clearer actions, smoother talking, and short summaries.
+
+**Tasks**
+- **Tap a task** to see what you can do with it, right under it: Done, Edit, More (reminder, private, snooze) and Delete. Tap again to hide them.
+- **Delete asks once more.** The first tap turns the button into "Sure?"; tap again within 3 seconds to delete. It goes to Recently deleted (kept 30 days) with Undo.
+- **Double-tap a task to edit it.** Its words go into the typing box; save and you're back in the list.
+- **Finished tasks clear away by themselves.** After a day by default; Settings › Your list › Clear finished tasks can make it right away (next time you open Nomi), a week, or never. They go to Recently deleted, not gone. The Done group also has a **Clear** button (with Undo) and a line saying when they'll clear.
+
+**Talking**
+- **Pauses no longer cut you off.** While you hold Nomi it keeps listening through pauses and adds what you say next, until you let go (or after about 10 seconds of quiet).
+- Words appear as you speak: settled words in full colour, words still being worked out a shade lighter, so the text grows steadily instead of jumping. Long thoughts scroll to keep the newest words in view.
+- Let go before Nomi is ready and it still catches one sentence.
+- **Add by voice while typing or editing.** With words already in the box, a small mic sits inside it; what you say joins the end.
+
+**Summaries**
+- **Long thoughts get a one- or two-line summary**, shown above your own words, which are always kept (two lines in the list, all of them with a tap, and in full on the thought's own screen).
+- On phones with Google's on-device AI (Gemini Nano, through ML Kit), the phone writes the summary; your words aren't sent anywhere to do it. Each summary is checked against your words before it's kept: every number, name, day and "not" must still be there and nothing new may appear, or it's thrown away.
+- On other phones, Nomi only tidies: it takes out filler ("umm", "you know", "so basically") and words said twice, and never rewords anything.
+- Editing a thought drops its old summary and makes a new one. Settings › Your list › Summarize long thoughts turns it off and says which kind this phone has.
+- Summaries go into backups.
+
 ## 0.6.0 (2026-12-19)
 
 Nomi makes little sounds.

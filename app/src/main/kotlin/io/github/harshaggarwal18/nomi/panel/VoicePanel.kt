@@ -1,5 +1,11 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import io.github.harshaggarwal18.nomi.ui.Sfx
 import io.github.harshaggarwal18.nomi.ui.Sounds
 import androidx.compose.animation.core.animateFloatAsState
@@ -184,19 +190,34 @@ private fun Listening(voice: Voice, onStop: () -> Unit, onCancel: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (ready) "Listening…" else "Getting ready…", style = MaterialTheme.typography.headlineSmall)
         Text(
-            if (ready) "Let go of Nomi when you're done" else "Start talking when Nomi's eyes go wide",
+            if (ready) "Pauses are fine. Let go of Nomi when you're done" else "Start talking when Nomi's eyes go wide",
             style = MaterialTheme.typography.bodyMedium,
             color = Nomi.Muted,
         )
     }
+    // Settled words in full ink, words still being worked out a shade lighter, so the text
+    // grows steadily instead of jumping. Long thoughts scroll to keep the newest words in view.
+    val words = buildAnnotatedString {
+        if (voice.partial.isBlank()) {
+            withStyle(SpanStyle(color = Nomi.Faded)) { append("Try: “Call mom tomorrow at 6”") }
+        } else {
+            withStyle(SpanStyle(color = Nomi.Cocoa)) { append(voice.settled) }
+            if (voice.settled.isNotBlank() && voice.live.isNotBlank()) append(" ")
+            withStyle(SpanStyle(color = Nomi.CocoaBody)) { append(voice.live) }
+        }
+    }
+    val scroll = rememberScrollState()
+    LaunchedEffect(voice.partial) { scroll.animateScrollTo(scroll.maxValue) }
     Text(
-        voice.partial.ifBlank { "Try: “Call mom tomorrow at 6”" },
+        words,
         fontSize = 20.sp,
         lineHeight = 28.sp,
         style = MaterialTheme.typography.bodyLarge,
-        color = if (voice.partial.isBlank()) Nomi.Faded else Nomi.Cocoa,
         textAlign = TextAlign.Center,
-        modifier = Modifier.heightIn(min = 56.dp),
+        modifier = Modifier
+            .heightIn(min = 56.dp, max = 170.dp)
+            .verticalScroll(scroll)
+            .animateContentSize(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill("Cancel", Nomi.Mist, Nomi.Cocoa, onClick = onCancel)
@@ -216,7 +237,7 @@ private fun Result(env: PanelEnv, t: Thought, onUndo: () -> Unit, onEdit: () -> 
     ) {
         NomiPicture(NomiArt.icon(t.flavour, t.kind), 56.dp)
         Column(Modifier.padding(start = 10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(t.text, style = MaterialTheme.typography.bodyLarge)
+            ThoughtWords(t, MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 t.remindAt?.let { Pill(TimeLabel.reminder(it, env.now, env.use24h), Nomi.LaterBg, Nomi.LaterInk) }
                 if (t.isPrivate) Pill("Private", Nomi.TodayBg, Nomi.TodayInk)

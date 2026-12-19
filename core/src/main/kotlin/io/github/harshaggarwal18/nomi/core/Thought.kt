@@ -23,6 +23,8 @@ data class Thought(
     val deletedAt: LocalDateTime? = null,
     /** Hidden in the list until unlocked with fingerprint, face or the phone's PIN. */
     val isPrivate: Boolean = false,
+    /** A one- or two-line summary of a long thought. [text] always keeps every word. */
+    val summary: String? = null,
 ) {
     val isDone: Boolean get() = doneAt != null
     val isDeleted: Boolean get() = deletedAt != null

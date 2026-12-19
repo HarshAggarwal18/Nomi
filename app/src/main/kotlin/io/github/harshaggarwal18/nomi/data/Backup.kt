@@ -99,6 +99,7 @@ class Backup(
                     putOpt("doneAt", t.doneAt)
                     putOpt("deletedAt", t.deletedAt)
                     put("isPrivate", t.isPrivate)
+                    t.summary?.let { put("summary", it) }
                 }
             )
         }
@@ -234,6 +235,7 @@ class Backup(
                         doneAt = o.longOrNull("doneAt"),
                         deletedAt = o.longOrNull("deletedAt"),
                         isPrivate = o.optBoolean("isPrivate", false),
+                        summary = o.optString("summary").trim().takeIf { it.isNotEmpty() },
                     )
                 )
                 addedThoughts++

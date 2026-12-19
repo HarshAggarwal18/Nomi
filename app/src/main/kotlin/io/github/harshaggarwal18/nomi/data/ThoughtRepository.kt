@@ -44,6 +44,8 @@ class ThoughtRepository(
         dao.update(
             row.copy(
                 text = text.trim(),
+                // New words need a new summary; the old one may no longer be true.
+                summary = if (row.text == text.trim()) row.summary else null,
                 kind = kind.name,
                 flavour = flavour?.name,
                 remindAt = remindAt?.toMillis(),
@@ -90,6 +92,25 @@ class ThoughtRepository(
         reminders.cancel(id)
         dao.deleteForever(id)
     }
+
+    /** Keeps [summary] for [id], but only if its words haven't changed since [text]. */
+    suspend fun setSummary(id: Long, text: String, summary: String?) = dao.setSummary(id, text, summary)
+
+    /** Moves finished tasks that are old enough to Recently deleted. Returns their ids. */
+    suspend fun clearFinished(after: java.time.Duration?, now: LocalDateTime): List<Long> {
+        val ids = io.github.harshaggarwal18.nomi.core.DoneCleanup.due(dao.all().map { it.toThought() }, now, after)
+        if (ids.isNotEmpty()) deleteAll(ids)
+        return ids
+    }
+
+    /** Moves these to Recently deleted together; [restoreAll] brings them back. */
+    suspend fun deleteAll(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        dao.setDeletedAll(ids, clock(), clock())
+        ids.forEach { reminders.cancel(it) }
+    }
+
+    suspend fun restoreAll(ids: List<Long>) = ids.forEach { restore(it) }
 
     suspend fun restore(id: Long) {
         dao.setDeleted(id, null, clock())

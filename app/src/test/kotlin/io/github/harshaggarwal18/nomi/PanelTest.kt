@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -101,7 +102,7 @@ class PanelTest {
     fun setUp(): Unit = runBlocking {
         graph.drafts.clear()
         withContext(Dispatchers.IO) { graph.db.clearAllTables() }
-        graph.settings.update { it.copy(listView = ListView.SIMPLE, moneyLocked = false, panelHeight = 0.7f, panelWidth = 1f) }
+        graph.settings.update { it.copy(listView = ListView.SIMPLE, moneyLocked = false, panelHeight = 0.7f, panelWidth = 1f, summaries = false) }
         val today = now.toLocalDate()
         graph.repo.add("Call Mom about the train tickets for the holidays", Kind.TASK, Flavour.CALL, now.minusHours(20))
         graph.repo.add("Submit DBMS assignment: ER diagram and normalisation up to 3NF", Kind.TASK, Flavour.STUDY, now.plusHours(5))
@@ -556,6 +557,105 @@ class PanelTest {
         val file = File(app.cacheDir, "not-nomi.json").apply { writeText("""{"app":"Other","thoughts":[]}""") }
         graph.backup.restore(Uri.fromFile(file))
         Unit
+    }
+
+    /** Tap a task: its actions open under it. Delete asks "Sure?" before it moves anything. */
+    @Test
+    fun tapShowsActionsAndDeleteAsksFirst(): Unit = runBlocking {
+        panel(null, PanelScreen.List())
+        compose.onNodeWithText("Buy milk, bread and printer paper").performClick()
+        // A single tap waits a moment, in case it is the first half of a double-tap.
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/35_row_actions.png")
+        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.waitForIdle()
+        assertTrue("one tap only asks", graph.repo.live.first().any { it.text.startsWith("Buy milk") })
+        compose.onNodeWithContentDescription("Tap again to delete").performClick()
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { runBlocking { graph.repo.live.first() }.none { it.text.startsWith("Buy milk") } }
+        assertTrue("kept in Recently deleted", graph.repo.deleted.first().any { it.text.startsWith("Buy milk") })
+    }
+
+    /** Double-tap a task: straight into editing it, with its words in the box. */
+    @Test
+    fun doubleTapEdits() {
+        panel(null, PanelScreen.List())
+        compose.onNodeWithText("Buy milk, bread and printer paper").performTouchInput { doubleClick() }
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Editing", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Add to it by voice").assertExists()
+    }
+
+    /** Finished tasks clear away after the chosen time, into Recently deleted. */
+    @Test
+    fun finishedTasksClearAway(): Unit = runBlocking {
+        val milk = graph.repo.live.first().single { it.text.startsWith("Buy milk") }
+        graph.repo.setDone(milk.id, true)
+
+        graph.settings.update { it.copy(clearDone = io.github.harshaggarwal18.nomi.data.ClearDone.DAY) }
+        assertTrue("not yet a day", graph.clearFinished().isEmpty())
+        graph.settings.update { it.copy(clearDone = io.github.harshaggarwal18.nomi.data.ClearDone.NEVER) }
+        assertTrue(graph.clearFinished().isEmpty())
+
+        graph.settings.update { it.copy(clearDone = io.github.harshaggarwal18.nomi.data.ClearDone.NOW) }
+        assertEquals(listOf(milk.id), graph.clearFinished())
+        assertTrue(graph.repo.live.first().none { it.id == milk.id })
+        assertTrue(graph.repo.deleted.first().any { it.id == milk.id })
+        graph.settings.update { it.copy(clearDone = io.github.harshaggarwal18.nomi.data.ClearDone.DAY) }
+    }
+
+    /** "Clear" on the Done group sends what's finished to Recently deleted, with Undo. */
+    @Test
+    fun clearButtonEmptiesDone(): Unit = runBlocking {
+        val milk = graph.repo.live.first().single { it.text.startsWith("Buy milk") }
+        graph.repo.setDone(milk.id, true)
+        panel(null, PanelScreen.List())
+        compose.onNodeWithText("Clear").performClick()
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { runBlocking { graph.repo.live.first() }.none { it.id == milk.id } }
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitUntil(5_000) { runBlocking { graph.repo.live.first() }.any { it.id == milk.id } }
+    }
+
+    /** A long thought shows its summary first, with every word kept under it. */
+    @Test
+    fun summaryShowsOverYourWords(): Unit = runBlocking {
+        val words = "Umm so basically I need to call Riya tomorrow at 6 about the DBMS project because the report is due on Friday and she has the slides"
+        val id = graph.repo.add(words, Kind.TASK, Flavour.CALL, null)
+        graph.repo.setSummary(id, words, "Call Riya tomorrow at 6 about the DBMS report due Friday")
+        panel("36_summary", PanelScreen.List())
+        compose.onNodeWithText("Call Riya tomorrow at 6 about the DBMS report due Friday").assertExists()
+        compose.onNodeWithText(words).assertExists()
+
+        // New words throw the old summary away; it may no longer be true.
+        graph.repo.edit(id, "Call Riya on Monday instead", Kind.TASK, Flavour.CALL, null, false)
+        assertEquals(null, graph.repo.get(id)?.summary)
+    }
+
+    /** The phone's AI is only trusted when its summary keeps every number, name and day. */
+    @Test
+    fun summariesCheckTheAi(): Unit = runBlocking {
+        val words = "Umm so basically I need to call Riya tomorrow at 6 about the DBMS project because the report is due on Friday and she has the slides"
+        val good = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope) { "• Call Riya tomorrow at 6 about the DBMS report due Friday" }
+        assertEquals("Call Riya tomorrow at 6 about the DBMS report due Friday", good.make(words))
+        val wrong = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope) { "Call Riya at 7" }
+        assertEquals(io.github.harshaggarwal18.nomi.core.Summary.tidy(words), wrong.make(words))
+        val none = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope) { null }
+        assertEquals(null, none.make("Buy milk"))
+    }
+
+    /** Summaries survive a reinstall with the rest. */
+    @Test
+    fun summariesComeBackFromABackup(): Unit = runBlocking {
+        val words = "Umm so basically I need to call Riya tomorrow at 6 about the DBMS project because the report is due on Friday and she has the slides"
+        val id = graph.repo.add(words, Kind.TASK, null, null)
+        graph.repo.setSummary(id, words, "Call Riya tomorrow at 6")
+        val file = File(app.cacheDir, "Nomi backup.json")
+        file.writeText(graph.backup.json(includePrivate = true))
+        withContext(Dispatchers.IO) { graph.db.clearAllTables() }
+        graph.backup.restore(Uri.fromFile(file))
+        assertEquals("Call Riya tomorrow at 6", graph.repo.live.first().single { it.text == words }.summary)
     }
 
     private fun panel(name: String?, screen: PanelScreen, private: PrivateAccess = locked) {

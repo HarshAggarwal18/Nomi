@@ -23,6 +23,14 @@ enum class Avatar(val title: String) { CLASSIC("Classic"), NOMI("Nomi"), PONI("P
 /** The launcher icon. [MATCH] follows the chosen avatar. */
 enum class AppIcon(val title: String) { MATCH("Match my avatar"), CLASSIC("Classic"), NOMI("Nomi"), PONI("Poni") }
 
+/** When finished tasks leave the list for Recently deleted (where they wait 30 days). */
+enum class ClearDone(val title: String, val after: java.time.Duration?) {
+    NOW("Right away", java.time.Duration.ZERO),
+    DAY("After a day", java.time.Duration.ofDays(1)),
+    WEEK("After a week", java.time.Duration.ofDays(7)),
+    NEVER("Never", null),
+}
+
 data class NomiSettings(
     val onboarded: Boolean = false,
     val bubbleOn: Boolean = false,
@@ -56,6 +64,9 @@ data class NomiSettings(
     val bubbleBackdrop: Boolean = false,
     /** The Google account Nomi backs up to, shown as its email address. Null: not linked. */
     val googleAccount: String? = null,
+    val clearDone: ClearDone = ClearDone.DAY,
+    /** A one- or two-line summary over long thoughts, made on the phone. The full words are always kept. */
+    val summaries: Boolean = true,
 ) {
     /** The icon the launcher should show. */
     val launcherIcon: AppIcon get() = if (appIcon != AppIcon.MATCH) appIcon else when (avatar) {
@@ -125,6 +136,8 @@ class SettingsStore(context: Context) {
             putString("appIcon", next.appIcon.name)
             putBoolean("bubbleShadow", next.bubbleShadow)
             putBoolean("sounds", next.sounds)
+            putString("clearDone", next.clearDone.name)
+            putBoolean("summaries", next.summaries)
             putBoolean("bubbleBackdrop", next.bubbleBackdrop)
             putString("googleAccount", next.googleAccount)
         }
@@ -171,6 +184,8 @@ class SettingsStore(context: Context) {
         sounds = prefs.getBoolean("sounds", true),
         bubbleBackdrop = prefs.getBoolean("bubbleBackdrop", false),
         googleAccount = prefs.getString("googleAccount", null),
+        clearDone = enumOr(prefs.getString("clearDone", null), ClearDone.DAY),
+        summaries = prefs.getBoolean("summaries", true),
     )
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, fallback: T): T =

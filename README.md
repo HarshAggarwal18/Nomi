@@ -40,7 +40,7 @@ Tap Nomi to see everything you told it. Shake it for a quick note, or hold it an
 
 Most note apps make you leave what you're doing: unlock, find the app, wait, type. Nomi is already on screen.
 
-- **Catch a thought in one gesture.** Shake the bubble and type, or hold it and talk. Nomi guesses what kind of thought it is (call, study, shopping…) and spots times like "tomorrow 9am".
+- **Catch a thought in one gesture.** Shake the bubble and type, or hold it and talk; pauses don't cut you off, and words appear as you speak. Nomi guesses what kind of thought it is (call, study, shopping…) and spots times like "tomorrow 9am".
 - **One hand is enough.** The panel rises from the bottom, Nomi never jumps to the top of the screen, and everything you use often sits within thumb reach: the typing box, send, the view switch, close. Pick left or right hand and the ticks and send button move to that side.
 - **Fits big phones.** Hold the big Nomi to set the panel's height, width and hand, with a thumb-reach guide. A smaller panel draws its text, pictures and spacing smaller too (down to 70%), so it still shows about as much. Push the bubble into the screen edge and it peeks with one eye, out of the way.
 - **Drag to finish.** Hold a task and drop it on Nomi to eat it (done), or drag it down onto Tonight, Tomorrow or Weekend to put it off.
@@ -50,6 +50,8 @@ Most note apps make you leave what you're doing: unlock, find the app, wait, typ
 - **Pick your buddy.** Classic, Nomi or Poni, each with its own faces and animations, plus outfits (12 for Nomi, 8 for Poni). Poni turns the whole app pink, and the app icon can follow your buddy. Shadow and round background for the floating buddy are your choice.
 - **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone. Link your Google account and Nomi backs up by itself to a private folder in your Google Drive, so everything survives uninstalling and reaches a new phone. Or keep a backup file in a folder you choose. Updates install over each other.
 - **Nomi's face tells you how you're doing** without opening anything: happy, worried when something is overdue, full when you've cleared the day.
+- **Tap a task for its actions.** Done, Edit, More and Delete appear right under it. Delete asks "Sure?" first. Double-tap a task to edit it. Finished tasks clear away by themselves after a day (or right away, a week, or never), into Recently deleted.
+- **Short summaries of long thoughts.** On phones with Google's on-device AI, Nomi writes a one- or two-line summary and checks it against your words: every number, name, day and "not" must survive, or it's thrown away. Elsewhere it only takes out filler like "umm". Your full words always stay under it.
 - **Two views of the same list.** *Simple* shows just your words, in full. *Detailed* groups them into Overdue, Today and Later. Pinch to switch.
 - **Light on battery.** See below.
 - **Little sounds.** A nom when a thought is saved, a ding when a task is done, a coin for money. One switch turns them off, and they stay quiet on silent or vibrate.
@@ -70,7 +72,11 @@ The app's home screen has the same list under **How to use**.
 
 | In the panel | What happens |
 |---|---|
+| Tap a row | Show Done, Edit, More and Delete under it (Delete asks "Sure?") |
+| Double-tap a row | Edit it |
 | Swipe a row right / left | Tick it off / delete it (with Undo) |
+| Clear, on the Done group | Move finished tasks to Recently deleted (with Undo) |
+| Mic inside the typing box | Add words by voice to what's already there |
 | Hold a task, drag it up onto Nomi | Done (Nomi eats it) |
 | Hold a task, drag it down | Put it off: Tonight, Tomorrow or Weekend |
 | Hold a task and let go | Pick it, then pick more to share, finish or delete |
@@ -171,7 +177,9 @@ Nothing from this setup goes in the code: no client ID, key or secret. Google ma
 | Floating bubble | `app/.../bubble/` | A View in a foreground service, drawn with `TYPE_APPLICATION_OVERLAY` |
 | Panel: list, note, talking, money, sharing | `app/.../panel/` | Jetpack Compose bottom sheet in a see-through activity |
 | Private thoughts | `panel/PrivateLock.kt` | AndroidX Biometric: fingerprint, face or the screen lock |
-| Talking | `panel/Voice.kt` | Android's `SpeechRecognizer`; the words are parsed in `core/SpokenThought.kt` |
+| Talking | `panel/Voice.kt` | Android's `SpeechRecognizer`, restarted after each pause while you hold Nomi so the words keep coming; parsed in `core/SpokenThought.kt` |
+| Summaries | `core/Summary.kt`, `data/Summarizer.kt` | ML Kit's on-device GenAI Summarization (Gemini Nano) where the phone has it, checked by `Summary.safe`; otherwise `Summary.tidy` only removes filler. Stored beside the full text, never instead of it |
+| Clearing finished tasks | `core/DoneCleanup.kt` | Runs when the app starts and each time the panel opens |
 | Storage | `app/.../data/` | Room (SQLite) for thoughts and money, SharedPreferences for settings and the draft |
 | Google backup | `data/GoogleBackup.kt`, `core/DriveAppData.kt` | Google Play services' `AuthorizationClient` asks for the `drive.appdata` scope; the backup JSON goes to Drive's hidden app data folder over plain HTTPS. WorkManager uploads a few seconds after a change, when online. Linking (and the first backup on a new install) merges the existing backup in before uploading |
 | Backup file | `data/Backup.kt` | Or one JSON file in a folder or Drive file you pick, through Android's Storage Access Framework |
@@ -184,7 +192,7 @@ Nothing from this setup goes in the code: no client ID, key or secret. Google ma
 | Reminders | `app/.../reminders/` | `AlarmManager` plus a notification with Done and Snooze |
 | Welcome and settings | `app/.../main/` | Compose |
 
-Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecycle). No analytics, ads or tracking libraries.
+Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecycle), plus Google Play services for the Google backup and ML Kit for summaries. No ads or analytics libraries of Nomi's own (see Privacy for what ML Kit sends).
 
 ## Roadmap
 
@@ -193,6 +201,8 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [x] v0.3: big Nomi on top, fit to thumb, dock and peek, drag to eat or put off, share links, Money, backup file, one permanent signing key
 - [x] v0.4: Classic, Nomi and Poni with outfits and animations, Poni's pink theme, app icon choice, shadow and round background, Google Drive backup
 - [x] v0.5: link a Google account for automatic backup, repeating money, smaller panel with smaller text
+- [x] v0.6: sounds
+- [x] v0.7: tap a task for its actions, double-tap to edit, finished tasks clear away, talking through pauses, summaries of long thoughts
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos
@@ -206,7 +216,7 @@ Ideas and bug reports are welcome in [Issues](https://github.com/HarshAggarwal18
 
 Nomi stores everything in the app's private storage on your phone. If you have Android's own device backup turned on, your phone may include Nomi's data in that backup.
 
-**Internet.** From 0.5.0, Nomi has the internet permission, for one thing: backing up to your Google account. Until you link an account it makes no network requests. Once linked, it talks only to `www.googleapis.com`: to read your email address (to show which account is linked) and to read and write one file, `Nomi backup.json`, in your Drive's hidden app data folder. That folder is visible only to Nomi; it doesn't count as a file in your Drive list, though it uses your storage, and you can delete it in Drive › Settings › Manage apps. Nomi can't see any other Drive files. Signing in and saying OK happen on Google Play services' own screens, so Nomi never sees your password. *Unlink* stops the backups and takes back Nomi's access; the backup stays in Drive so you can restore it later. The backup runs through Android's WorkManager, which adds two small permissions: network state (to wait until you're online) and wake lock (to finish an upload it started). There are no ads, analytics or other servers.
+**Internet.** From 0.5.0, Nomi has the internet permission, for one thing: backing up to your Google account. Until you link an account it makes no network requests. Once linked, it talks only to `www.googleapis.com`: to read your email address (to show which account is linked) and to read and write one file, `Nomi backup.json`, in your Drive's hidden app data folder. That folder is visible only to Nomi; it doesn't count as a file in your Drive list, though it uses your storage, and you can delete it in Drive › Settings › Manage apps. Nomi can't see any other Drive files. Signing in and saying OK happen on Google Play services' own screens, so Nomi never sees your password. *Unlink* stops the backups and takes back Nomi's access; the backup stays in Drive so you can restore it later. The backup runs through Android's WorkManager, which adds two small permissions: network state (to wait until you're online) and wake lock (to finish an upload it started). There are no ads or analytics of Nomi's own. One exception since 0.7.0: the ML Kit library used for summaries includes Google's data transport, which ML Kit uses to send Google usage and performance data about the summarizer. Nomi doesn't control what it sends, and we haven't checked its traffic; Google's ML Kit terms describe it. Your thoughts are summarized on the phone, not sent to a server for that.
 
 **Private thoughts** are hidden, not encrypted. The words are kept in the same private storage as everything else, which other apps cannot read. Nomi hides them from anyone using or looking at your unlocked phone: in the list, in reminders (which say only "a private reminder") and in the "Saved" message. Unlocking uses Android's own fingerprint, face or screen-lock check; Nomi never sees your fingerprint or PIN. If the phone has no screen lock, private thoughts cannot be locked, and Nomi says so.
 
@@ -215,6 +225,8 @@ Nomi stores everything in the app's private storage on your phone. If you have A
 **Backups** (in your Google account or a file you choose) are plain JSON, not encrypted, so anyone with access to that Google account or file can read them. Private thoughts are included unless you switch off "Include private thoughts". Money is always included.
 
 **Share links** put the shared thoughts inside the link, after the `#`. Browsers never send that part to a server, so the GitHub Pages site that shows the list never receives them. Anyone who has the link can read what's in it, so share it like you would the text itself. Private thoughts can't be shared.
+
+**Summaries** are written on the phone, by Google's on-device AI where the phone has it (reached through Android's AICore service, hence the extra "bind AICore" permission), or by Nomi's own tidy-up. The phone may download the AI model itself the first time. Turn summaries off in Settings › Your list.
 
 **Talking to Nomi** uses your phone's speech service to turn speech into text. Nomi asks for the microphone the first time, listens only while you hold it (or until you stop talking) and keeps no recordings. On Android 12 and newer, Nomi uses the on-device recognizer when the phone has one. Otherwise the phone's default speech service is used; on many phones that is Google's, which may send the audio to Google. Typing always works without it.
 

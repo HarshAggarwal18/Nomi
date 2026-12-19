@@ -76,7 +76,7 @@ class PanelActivity : FragmentActivity() {
                 // before Nomi is ready and it listens until you stop talking instead.
                 launch {
                     graph.events.holding.collect { down ->
-                        if (!down && voice.state == VoiceState.Listening) voice.stop()
+                        if (!down) voice.letGo()
                     }
                 }
             }

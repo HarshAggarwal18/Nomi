@@ -183,8 +183,12 @@ fun Home(access: Access, actions: AccessActions) {
             // One line each. The full story lives on the screens themselves.
             Gesture("Tap ${NomiArt.name}", if (settings.tapAction == TapAction.LIST) "Your list" else "Start typing")
             Gesture("Shake ${NomiArt.name}", "Quick note")
-            Gesture("Hold ${NomiArt.name}, talk, let go", "Saved as a task")
+            Gesture("Hold ${NomiArt.name}, talk, let go", "Saved as a task; pauses are fine")
+            Gesture("Long thought", "Gets a short summary; your words stay under it")
+            Gesture("Done group \u203A Clear", "Finished tasks go to Recently deleted")
             Gesture("Push ${NomiArt.name} into the edge", "It peeks; tap to bring it back")
+            Gesture("Tap a task", "Done \u00B7 Edit \u00B7 More \u00B7 Delete")
+            Gesture("Double-tap a task", "Edit it (the mic adds words by voice)")
             Gesture("Swipe a task", "Right: done \u00B7 Left: delete")
             Gesture("Hold a task, drag up into ${NomiArt.name}", "Done (${NomiArt.name} eats it)")
             Gesture("Hold a task, drag down", "Put it off: tonight, tomorrow\u2026")
@@ -247,6 +251,35 @@ fun Home(access: Access, actions: AccessActions) {
                 )
             }
             LinkRow("Panel size: fit it to your thumb", onClick = actions.panelSize)
+            Setting("Clear finished tasks", io.github.harshaggarwal18.nomi.core.DoneCleanup.note(settings.clearDone.after) + ". They wait 30 days in Recently deleted.") {
+                Segmented(
+                    options = io.github.harshaggarwal18.nomi.data.ClearDone.entries,
+                    selected = settings.clearDone,
+                    label = {
+                        when (it) {
+                            io.github.harshaggarwal18.nomi.data.ClearDone.NOW -> "Now"
+                            io.github.harshaggarwal18.nomi.data.ClearDone.DAY -> "1 day"
+                            io.github.harshaggarwal18.nomi.data.ClearDone.WEEK -> "1 week"
+                            io.github.harshaggarwal18.nomi.data.ClearDone.NEVER -> "Never"
+                        }
+                    },
+                    onSelect = { v -> graph.settings.update { it.copy(clearDone = v) } },
+                )
+            }
+            val ai by androidx.compose.runtime.produceState(io.github.harshaggarwal18.nomi.data.AiStatus.CHECKING) {
+                value = graph.summaries.status()
+            }
+            ToggleRow(
+                title = "Summarize long thoughts",
+                body = when (ai) {
+                    io.github.harshaggarwal18.nomi.data.AiStatus.CHECKING -> "Checking this phone\u2026"
+                    io.github.harshaggarwal18.nomi.data.AiStatus.READY -> "Written by this phone's own AI; nothing leaves the phone. Checked against your words, which always stay under it."
+                    io.github.harshaggarwal18.nomi.data.AiStatus.DOWNLOADING -> "This phone's AI is getting ready. Until then, Nomi only tidies filler like \u201Cumm\u201D. Your words always stay."
+                    io.github.harshaggarwal18.nomi.data.AiStatus.NOT_ON_THIS_PHONE -> "This phone has no on-device AI, so Nomi only tidies filler like \u201Cumm\u201D and repeats. Your words always stay."
+                },
+                checked = settings.summaries,
+                onChange = { on -> graph.settings.update { it.copy(summaries = on) } },
+            )
         }
 
         SectionLabel("Private thoughts and talking")

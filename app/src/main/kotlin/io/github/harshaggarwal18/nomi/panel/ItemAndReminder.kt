@@ -116,7 +116,24 @@ fun ItemPanel(env: PanelEnv, id: Long, dragHandle: Modifier, onBack: () -> Unit,
                 .padding(start = 18.dp, end = 18.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(t.text, fontSize = 22.sp, lineHeight = 31.sp, style = MaterialTheme.typography.bodyLarge)
+            val summary = t.summary
+            if (summary.isNullOrBlank()) {
+                Text(t.text, fontSize = 22.sp, lineHeight = 31.sp, style = MaterialTheme.typography.bodyLarge)
+            } else {
+                // The short version first; every word you said or typed right under it.
+                Text(summary, fontSize = 22.sp, lineHeight = 30.sp, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Nomi.Mist)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Your words", style = MaterialTheme.typography.labelMedium, color = Nomi.Muted)
+                    Text(t.text, fontSize = 17.sp, lineHeight = 25.sp, style = MaterialTheme.typography.bodyLarge, color = Nomi.CocoaBody)
+                }
+            }
             Text(
                 "Caught " + TimeLabel.day(t.createdAt, env.now).replaceFirstChar { it.lowercase() } + ", " + TimeLabel.time(t.createdAt, env.use24h),
                 style = MaterialTheme.typography.bodySmall,

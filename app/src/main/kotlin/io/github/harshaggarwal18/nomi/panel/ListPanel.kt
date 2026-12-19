@@ -1,5 +1,18 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -122,11 +135,18 @@ fun ListPanel(
     lift: LiftActions? = null,
     /** Replaces the typing box and the bar under it, as the resize controls do. */
     bottom: (@Composable () -> Unit)? = null,
+    /** Double-tap a row: change its words. */
+    onEdit: (Long) -> Unit = {},
+    /** "Clear" in the Done group: these finished thoughts move to Recently deleted. */
+    onClearDone: (List<Long>) -> Unit = {},
 ) {
     val groups = Board.group(env.thoughts, env.now)
     val picking = selection?.selected != null
     val detailed = view == ListView.DETAILED && !picking
-    val rowActions = RowActions(env, onOpen, onToggle, onDelete, selection, lift)
+    // Tapping a row opens its actions under it; one row at a time.
+    var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
+    if (picking && expanded != null) expanded = null
+    val rowActions = RowActions(env, onOpen, onToggle, onDelete, selection, lift, expanded, { expanded = it }, onEdit, onClearDone)
 
     Column(Modifier.fillMaxSize()) {
         SheetTop(dragHandle, grabBar = !withCloud) {
@@ -416,16 +436,35 @@ private class RowActions(
     val delete: (Long) -> Unit,
     val selection: SelectionActions?,
     val lift: LiftActions?,
+    val expanded: Long?,
+    private val setExpanded: (Long?) -> Unit,
+    private val onEdit: (Long) -> Unit,
+    val clearDone: (List<Long>) -> Unit,
 ) {
     val picking: Boolean get() = selection?.selected != null
 
     fun isPicked(t: Thought) = selection?.selected?.contains(t.id) == true
 
-    /** Tapping a row opens it, or picks it while picking. */
+    fun isExpanded(t: Thought) = !picking && expanded == t.id
+
+    /** The full screen for one thought: reminders, private, snooze. */
+    fun more(id: Long) {
+        setExpanded(null)
+        onOpen(id)
+    }
+
+    fun edit(id: Long) {
+        setExpanded(null)
+        onEdit(id)
+    }
+
+    fun collapse() = setExpanded(null)
+
+    /** Tapping a row shows its actions (tap again to hide them), or picks it while picking. */
     fun open(id: Long) {
         val sel = selection?.selected
         if (sel == null) {
-            onOpen(id)
+            setExpanded(if (expanded == id) null else id)
             return
         }
         val t = env.thoughts.firstOrNull { it.id == id } ?: return
@@ -496,7 +535,14 @@ private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowA
     val tasks = listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME).flatMap { groups[it].orEmpty() }
     items(tasks, key = { it.id }) { t ->
         Column {
-            Liftable(t, a) { SwipeRow(t, a, background = Nomi.White) { SimpleRow(t, a) } }
+            Liftable(t, a) {
+                SwipeRow(t, a, background = Nomi.White) {
+                    Column {
+                        SimpleRow(t, a)
+                        RowStrip(t, a)
+                    }
+                }
+            }
             HorizontalDivider(color = Nomi.Line)
         }
     }
@@ -509,20 +555,21 @@ private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowA
                 SwipeRow(n, a, background = Nomi.White) {
                     if (!a.env.private.canRead(n)) {
                         LockedRow(n, a, compact = true)
-                    } else {
+                    } else Column {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable(onClickLabel = if (a.picking) "Pick" else "Open") { a.open(n.id) }
+                                .rowTap(n, a)
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.width(3.dp).heightIn(min = 24.dp).background(if (n.isPrivate) Nomi.Caramel else Nomi.Star))
                             Spacer(Modifier.width(12.dp))
-                            Text(n.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            ThoughtWords(n, MaterialTheme.typography.bodyLarge, Modifier.weight(1f), full = a.isExpanded(n))
                             if (n.isPrivate) PrivateMark()
                             if (a.picking) RowTick(n, a)
                         }
+                        RowStrip(n, a)
                     }
                 }
             }
@@ -546,16 +593,17 @@ private fun SimpleRow(t: Thought, a: RowActions) {
         Column(
             Modifier
                 .weight(1f)
-                .clickable(onClickLabel = if (a.picking) "Pick" else "Open") { a.open(t.id) }
+                .rowTap(t, a)
                 .padding(top = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // Every word is shown: no cut-off text in the list.
-            Text(
-                t.text,
-                style = MaterialTheme.typography.bodyLarge,
+            // Every word is shown: no cut-off text in the list (a summary's full words open with a tap).
+            ThoughtWords(
+                t,
+                MaterialTheme.typography.bodyLarge,
                 color = if (t.isDone) Nomi.Faded else Nomi.Cocoa,
-                textDecoration = if (t.isDone) TextDecoration.LineThrough else null,
+                decoration = if (t.isDone) TextDecoration.LineThrough else null,
+                full = a.isExpanded(t),
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 t.remindAt?.let {
@@ -762,18 +810,44 @@ private fun LazyListScope.doneSection(done: List<Thought>, a: RowActions) {
             ) {
                 val today = done.count { it.doneAt?.toLocalDate() == env.now.toLocalDate() }
                 Text(if (today > 0) "$today done today" else "${done.size} done", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                // Clears the ones you can see; locked private ones stay until unlocked.
+                val clearable = done.filter { env.private.canRead(it) }.map { it.id }
+                if (clearable.isNotEmpty()) {
+                    Text(
+                        "Clear",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Nomi.Overdue,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Clear ${clearable.size} done") { a.clearDone(clearable) }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                    )
+                }
                 Text(if (shown) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = Nomi.Caramel)
             }
+            Text(
+                env.clearDoneNote,
+                style = MaterialTheme.typography.labelSmall,
+                color = Nomi.Muted,
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+            )
             if (shown) done.forEach { t ->
                 if (!env.private.canRead(t)) {
                     LockedRow(t, a, compact = true)
-                } else {
+                } else Column {
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         NomiPicture(NomiArt.icon(t.flavour, t.kind), 32.dp, Modifier.alpha(0.45f))
                         Spacer(Modifier.width(8.dp))
-                        Text(t.text, style = MaterialTheme.typography.bodyMedium, color = Nomi.Faded, textDecoration = TextDecoration.LineThrough, modifier = Modifier.weight(1f))
+                        Text(
+                            t.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Nomi.Faded,
+                            textDecoration = TextDecoration.LineThrough,
+                            modifier = Modifier.weight(1f).rowTap(t, a).padding(vertical = 6.dp),
+                        )
                         TickCircle(true, t.text, onToggle = { a.toggle(t.id, false) })
                     }
+                    RowStrip(t, a)
                 }
             }
         }
@@ -820,13 +894,17 @@ private fun DetailedCard(t: Thought, a: RowActions, card: Color) {
         return
     }
     val isNote = t.kind == Kind.NOTE
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(card)
             .then(if (a.isPicked(t)) Modifier.border(2.dp, Nomi.Cocoa, RoundedCornerShape(22.dp)) else Modifier)
-            .clickable(onClickLabel = if (a.picking) "Pick" else "Open") { a.open(t.id) }
+    ) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .rowTap(t, a)
             .padding(start = if (env.hand == Hand.LEFT) 4.dp else 10.dp, end = if (env.hand == Hand.LEFT) 10.dp else 4.dp, top = 10.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -835,7 +913,7 @@ private fun DetailedCard(t: Thought, a: RowActions, card: Color) {
         NomiPicture(NomiArt.icon(t.flavour, t.kind), 44.dp)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(t.text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            ThoughtWords(t, MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), full = a.isExpanded(t))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val at = t.remindAt
                 when {
@@ -850,5 +928,143 @@ private fun DetailedCard(t: Thought, a: RowActions, card: Color) {
             }
         }
         if (env.hand != Hand.LEFT) tick()
+    }
+    Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = if (a.isExpanded(t)) 10.dp else 0.dp)) { RowStrip(t, a) }
+    }
+}
+
+/**
+ * Tap: show this row's actions. Double-tap: edit its words straight away.
+ * While picking, a tap picks instead.
+ */
+private fun Modifier.rowTap(t: Thought, a: RowActions): Modifier = combinedClickable(
+    onClickLabel = when {
+        a.picking -> "Pick"
+        a.isExpanded(t) -> "Hide actions"
+        else -> "Show actions"
+    },
+    onDoubleClick = if (a.picking || t.isPrivate && !a.env.private.canRead(t)) null else ({ a.edit(t.id) }),
+    onClick = { a.open(t.id) },
+)
+
+/**
+ * What you can do with one thought, shown under it after a tap: Done, Edit, More and Delete.
+ * Delete asks once more ("Sure?") before it moves the thought to Recently deleted, with Undo.
+ */
+@Composable
+private fun RowStrip(t: Thought, a: RowActions) {
+    AnimatedVisibility(
+        a.isExpanded(t),
+        enter = expandVertically(spring(stiffness = 700f)) + fadeIn(),
+        exit = shrinkVertically(spring(stiffness = 700f)) + fadeOut(),
+    ) {
+        var sure by remember(t.id) { mutableStateOf(false) }
+        LaunchedEffect(sure) {
+            if (sure) {
+                delay(3_000)
+                sure = false
+            }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (t.kind == Kind.TASK) {
+                StripButton(
+                    if (t.isDone) Icons.Back else Icons.Check,
+                    if (t.isDone) "Not done" else "Done",
+                    Modifier.weight(1f),
+                    background = if (t.isDone) Nomi.Mist else Nomi.SuccessBg,
+                    ink = if (t.isDone) Nomi.Cocoa else Nomi.Success,
+                ) {
+                    a.collapse()
+                    a.toggle(t.id, !t.isDone)
+                }
+            }
+            StripButton(Icons.Edit, "Edit", Modifier.weight(1f)) { a.edit(t.id) }
+            StripButton(Icons.Bell, "More", Modifier.weight(1f), label = "More: reminder, private, snooze") { a.more(t.id) }
+            StripButton(
+                Icons.Trash,
+                if (sure) "Sure?" else "Delete",
+                Modifier.weight(1f),
+                background = if (sure) Nomi.Overdue else Nomi.OverdueBg,
+                ink = if (sure) Nomi.White else Nomi.Overdue,
+                label = if (sure) "Tap again to delete" else "Delete",
+            ) {
+                if (sure) {
+                    a.collapse()
+                    a.delete(t.id)
+                } else {
+                    sure = true
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StripButton(
+    icon: ImageVector,
+    text: String,
+    modifier: Modifier = Modifier,
+    background: Color = Nomi.Mist,
+    ink: Color = Nomi.Cocoa,
+    label: String = text,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(background)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+    }
+}
+
+/**
+ * A thought's words. With a summary, the summary leads and your own words sit under it,
+ * smaller: two lines until [full], then every word.
+ */
+@Composable
+internal fun ThoughtWords(
+    t: Thought,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Nomi.Cocoa,
+    decoration: TextDecoration? = null,
+    full: Boolean = true,
+) {
+    val summary = t.summary
+    if (summary.isNullOrBlank()) {
+        Text(t.text, style = style, color = color, textDecoration = decoration, modifier = modifier)
+        return
+    }
+    Column(modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            summary,
+            style = style.copy(fontWeight = FontWeight.SemiBold),
+            color = color,
+            textDecoration = decoration,
+            modifier = Modifier.semantics { contentDescription = "Summary: $summary" },
+        )
+        Text(
+            t.text,
+            style = MaterialTheme.typography.bodySmall,
+            color = Nomi.Muted,
+            textDecoration = decoration,
+            maxLines = if (full) Int.MAX_VALUE else 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { contentDescription = "Your words: ${t.text}" },
+        )
     }
 }

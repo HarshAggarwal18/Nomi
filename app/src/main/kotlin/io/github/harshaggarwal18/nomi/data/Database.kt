@@ -40,6 +40,8 @@ data class ThoughtEntity(
     val deletedAt: Long?,
     /** Added in version 2. Existing thoughts stay public. */
     @ColumnInfo(defaultValue = "0") val isPrivate: Boolean = false,
+    /** Added in version 5: a short summary of a long thought, made on the phone. */
+    val summary: String? = null,
 )
 
 @Dao
@@ -74,6 +76,13 @@ interface ThoughtDao {
 
     @Query("UPDATE thoughts SET deletedAt = :deletedAt, updatedAt = :now WHERE id = :id")
     suspend fun setDeleted(id: Long, deletedAt: Long?, now: Long)
+
+    @Query("UPDATE thoughts SET deletedAt = :deletedAt, updatedAt = :now WHERE id IN (:ids)")
+    suspend fun setDeletedAll(ids: List<Long>, deletedAt: Long?, now: Long)
+
+    /** Only if the words are still the ones that were summarized. */
+    @Query("UPDATE thoughts SET summary = :summary WHERE id = :id AND text = :text")
+    suspend fun setSummary(id: Long, text: String, summary: String?)
 
     /** Open tasks with a reminder still ahead: rescheduled after a reboot. */
     @Query("SELECT * FROM thoughts WHERE deletedAt IS NULL AND doneAt IS NULL AND remindAt IS NOT NULL AND remindAt > :now")
@@ -166,9 +175,14 @@ interface MoneyDao {
 
 @Database(
     entities = [ThoughtEntity::class, MoneyEntity::class, MoneyRepeatEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5),
+    ],
 )
 abstract class NomiDatabase : RoomDatabase() {
     abstract fun thoughts(): ThoughtDao
@@ -197,6 +211,7 @@ fun ThoughtEntity.toThought(): Thought = Thought(
     doneAt = doneAt?.toLocal(),
     deletedAt = deletedAt?.toLocal(),
     isPrivate = isPrivate,
+    summary = summary,
 )
 
 fun MoneyEntity.toEntry(): MoneyEntry = MoneyEntry(

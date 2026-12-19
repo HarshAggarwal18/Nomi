@@ -9,6 +9,7 @@ import io.github.harshaggarwal18.nomi.data.GoogleBackup
 import io.github.harshaggarwal18.nomi.data.MoneyRepository
 import io.github.harshaggarwal18.nomi.data.NomiDatabase
 import io.github.harshaggarwal18.nomi.data.SettingsStore
+import io.github.harshaggarwal18.nomi.data.Summaries
 import io.github.harshaggarwal18.nomi.data.ThoughtRepository
 import io.github.harshaggarwal18.nomi.reminders.Notifications
 import io.github.harshaggarwal18.nomi.reminders.ReminderScheduler
@@ -43,6 +44,8 @@ class NomiApp : Application() {
         graph.scope.launch(Dispatchers.IO) { runCatching { graph.money.catchUp() } }
         graph.backup.keepUpToDate(graph.scope)
         graph.google.keepUpToDate(graph.scope)
+        graph.summaries.watch()
+        graph.scope.launch(Dispatchers.IO) { graph.clearFinished() }
     }
 }
 
@@ -58,6 +61,12 @@ class AppGraph(context: Context) {
     val google = GoogleBackup(context, db, settings, backup)
     val drafts = DraftStore(context)
     val events = AppEvents()
+    val summaries = Summaries(context, repo, settings, scope)
+
+    /** Finished tasks that are old enough go to Recently deleted, as set in settings. */
+    suspend fun clearFinished(): List<Long> = runCatching {
+        repo.clearFinished(settings.current.clearDone.after, java.time.LocalDateTime.now())
+    }.getOrDefault(emptyList())
 }
 
 val Context.graph: AppGraph get() = (applicationContext as NomiApp).graph

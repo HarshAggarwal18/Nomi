@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -316,6 +318,22 @@ fun Composer(
                 }
             }
 
+            // Talking into a box that already has words: the new ones show here as you speak,
+            // then join the end of the text.
+            if (listening && text.isNotEmpty()) {
+                Text(
+                    voice.partial.ifBlank { "Listening… keep talking" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (voice.partial.isBlank()) Nomi.Faded else Nomi.CocoaBody,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Nomi.Mist)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .animateContentSize(),
+                )
+            }
+
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val lock: @Composable () -> Unit = {
                     RoundButton(
@@ -380,6 +398,22 @@ fun Composer(
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
+                            // With words already typed (or while editing), the mic sits inside
+                            // the box, so you can add to them by voice.
+                            if (text.isNotEmpty() && voice.available && !listening) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .offset(x = 6.dp, y = 4.dp)
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button, onClickLabel = "Add by voice", onClick = onStartVoice)
+                                        .semantics { contentDescription = "Add to it by voice" },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Mic, contentDescription = null, tint = Nomi.Caramel, modifier = Modifier.size(18.dp))
+                                }
+                            }
                             if (text.isEmpty()) {
                                 Text(
                                     when {
@@ -392,7 +426,7 @@ fun Composer(
                                     color = if (listening && voice.partial.isNotBlank()) Nomi.Cocoa else Nomi.Faded,
                                 )
                             }
-                            inner()
+                            Box(Modifier.padding(end = if (text.isNotEmpty() && voice.available && !listening) 28.dp else 0.dp)) { inner() }
                         }
                     },
                 )

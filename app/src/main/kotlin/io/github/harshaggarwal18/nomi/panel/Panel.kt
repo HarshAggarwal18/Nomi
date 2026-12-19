@@ -104,7 +104,12 @@ import kotlin.math.roundToInt
 /** What the panel is showing. */
 sealed interface PanelScreen {
     /** The list, with the composer at the bottom. [typing] opens the keyboard straight away. */
-    data class List(val typing: Boolean = false, val editId: Long? = null) : PanelScreen
+    data class List(
+        val typing: Boolean = false,
+        val editId: Long? = null,
+        /** Editing started from the list (double-tap), so saving goes back to the list. */
+        val editFromList: Boolean = false,
+    ) : PanelScreen
     data class Item(val id: Long) : PanelScreen
     /** Nomi is being held: listen, then save what was said. */
     data object Voice : PanelScreen
@@ -141,6 +146,8 @@ class PanelEnv(
     val thoughts: List<Thought>,
     val private: PrivateAccess = PrivateAccess.Locked,
     val hand: Hand = Hand.RIGHT,
+    /** The line under the Done group saying when finished tasks clear away. */
+    val clearDoneNote: String = io.github.harshaggarwal18.nomi.core.DoneCleanup.note(java.time.Duration.ofDays(1)),
 )
 
 /** A short message at the bottom of the panel, with Undo (or another action). */
@@ -184,6 +191,9 @@ fun PanelRoot(
             now = LocalDateTime.now()
         }
     }
+
+    // Finished tasks that are old enough leave the list each time it opens.
+    LaunchedEffect(Unit) { graph.clearFinished() }
 
     // Undo for the last thing done, for a few seconds.
     var notice by remember { mutableStateOf<Notice?>(null) }
@@ -262,6 +272,7 @@ fun PanelRoot(
         thoughts = thoughts.orEmpty(),
         private = private,
         hand = hand,
+        clearDoneNote = io.github.harshaggarwal18.nomi.core.DoneCleanup.note(settings.clearDone.after),
     )
 
     fun short(t: Thought): String =
@@ -519,6 +530,12 @@ fun PanelRoot(
                                 },
                                 onClose = close,
                                 onMoney = { onNavigate(PanelScreen.Money) },
+                                onEdit = { id -> onNavigate(PanelScreen.List(typing = true, editId = id, editFromList = true)) },
+                                onClearDone = { ids ->
+                                    Sounds.play(Sfx.DELETE)
+                                    scope.launch { graph.repo.deleteAll(ids) }
+                                    notice = Notice("Cleared ${ids.size} done · in Recently deleted") { graph.repo.restoreAll(ids) }
+                                },
                                 withCloud = true,
                                 selection = if (resizing) null else selectActions,
                                 lift = if (resizing || selection != null || keyboardUp) null else lift,
@@ -558,11 +575,14 @@ fun PanelRoot(
                                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                                 Sounds.play(Sfx.NOM)
                                                 when {
+                                                    wasEdit && list.editFromList -> onNavigate(PanelScreen.List())
                                                     wasEdit -> onNavigate(PanelScreen.Item(id))
                                                     closeAfterSave -> close()
                                                 }
                                             },
-                                            onCancelEdit = { list.editId?.let { onNavigate(PanelScreen.Item(it)) } },
+                                            onCancelEdit = {
+                                                list.editId?.let { onNavigate(if (list.editFromList) PanelScreen.List() else PanelScreen.Item(it)) }
+                                            },
                                         )
                                     }
                                 },
