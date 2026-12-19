@@ -369,6 +369,7 @@ class BubbleService : Service() {
                 handler.removeCallbacks(holdCheck)
                 bubble?.pressed(false)
                 buzz()
+                io.github.harshaggarwal18.nomi.ui.Sounds.play(io.github.harshaggarwal18.nomi.ui.Sfx.SHAKE)
                 hideTarget()
                 // A shake is not a move: back to where it was, docked or not.
                 if (dockedAtDown != 0) setDocked(dockedAtDown) else moveTo(dragFromX, dragFromY, animate = true)
@@ -493,6 +494,7 @@ class BubbleService : Service() {
     /** Pushed past an edge: tuck Nomi in so only one eye peeks out. */
     private fun dock(side: Int) {
         buzz()
+        io.github.harshaggarwal18.nomi.ui.Sounds.play(io.github.harshaggarwal18.nomi.ui.Sfx.DOCK)
         val view = bubble
         val motion = motion()
         if (view != null && NomiArt.facePeek != null && NomiArt.animation(Moment.PEEK_IN) != null &&

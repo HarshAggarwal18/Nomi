@@ -1,5 +1,7 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.ui.Sfx
+import io.github.harshaggarwal18.nomi.ui.Sounds
 import io.github.harshaggarwal18.nomi.core.PanelFit
 import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.CompositionLocalProvider
@@ -194,11 +196,15 @@ fun PanelRoot(
 
     // Slide in on open, slide out on close. 1 = fully hidden below the screen.
     val hidden = remember { Animatable(1f) }
-    LaunchedEffect(Unit) { hidden.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 700f)) }
+    LaunchedEffect(Unit) {
+        Sounds.play(Sfx.OPEN)
+        hidden.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 700f))
+    }
     var closing by remember { mutableStateOf(false) }
     val close: () -> Unit = {
         if (!closing) {
             closing = true
+            Sounds.play(Sfx.CLOSE)
             scope.launch {
                 hidden.animateTo(1f, tween(170))
                 onClose()
@@ -265,6 +271,7 @@ fun PanelRoot(
     // Dropped on Nomi: a task is done, a note is cleared away. Either can be undone.
     fun eat(t: Thought) {
         cheer(Moment.EATING)
+        Sounds.play(Sfx.NOM)
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
         if (t.kind == Kind.TASK) {
             scope.launch { graph.repo.setDone(t.id, true) }
@@ -278,6 +285,7 @@ fun PanelRoot(
     fun putOff(t: Thought, choice: PutOffChoice, at: LocalDateTime) {
         val before = t.remindAt
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        Sounds.play(Sfx.PUT_OFF)
         scope.launch { graph.repo.setReminder(t.id, at) }
         notice = Notice("Put off to " + putOffName(choice).lowercase().replace("in 1 hour", "an hour from now")) {
             graph.repo.setReminder(t.id, before)
@@ -295,6 +303,7 @@ fun PanelRoot(
             onExpand = { onNavigate(PanelScreen.List(typing = true)) },
             onSaved = {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                Sounds.play(Sfx.NOM)
                 close()
             },
         )
@@ -439,17 +448,20 @@ fun PanelRoot(
                     val payload = ShareCodec.encode(picked, withTimes)
                     selection = null
                     cheer(Moment.SEND)
+                    Sounds.play(Sfx.SEND)
                     onShare(ShareCodec.message(picked.take(ShareCodec.MAX_THOUGHTS), withTimes, ShareCodec.link(payload)))
                 }
             },
             done = { ids ->
                 selection = null
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                Sounds.play(Sfx.DONE)
                 scope.launch { ids.forEach { graph.repo.setDone(it, true) } }
                 notice = Notice("${ids.size} done") { ids.forEach { graph.repo.setDone(it, false) } }
             },
             delete = { ids ->
                 selection = null
+                Sounds.play(Sfx.DELETE)
                 scope.launch { ids.forEach { graph.repo.delete(it) } }
                 notice = Notice("${ids.size} moved to Recently deleted") { ids.forEach { graph.repo.restore(it) } }
             },
@@ -491,9 +503,13 @@ fun PanelRoot(
                                 onOpen = { id -> onNavigate(PanelScreen.Item(id)) },
                                 onToggle = { id, done ->
                                     haptic.performHapticFeedback(if (done) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                                    // Ticking off the very last open task gets a little fanfare.
+                                    val lastOne = env.thoughts.count { it.kind == Kind.TASK && !it.isDone && !it.isDeleted } == 1
+                                    Sounds.play(if (!done) Sfx.UNDONE else if (lastOne) Sfx.ALL_CLEAR else Sfx.DONE)
                                     scope.launch { graph.repo.setDone(id, done) }
                                 },
                                 onDelete = { id ->
+                                    Sounds.play(Sfx.DELETE)
                                     scope.launch { graph.repo.delete(id) }
                                     notice = Notice("Moved to Recently deleted") { graph.repo.restore(id) }
                                 },
@@ -540,6 +556,7 @@ fun PanelRoot(
                                             onStartVoice = onStartVoice,
                                             onSaved = { id, wasEdit ->
                                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                                Sounds.play(Sfx.NOM)
                                                 when {
                                                     wasEdit -> onNavigate(PanelScreen.Item(id))
                                                     closeAfterSave -> close()
@@ -558,6 +575,7 @@ fun PanelRoot(
                             onBack = { onNavigate(PanelScreen.List()) },
                             onEdit = { onNavigate(PanelScreen.List(typing = true, editId = screen.id)) },
                             onDeleted = {
+                                Sounds.play(Sfx.DELETE)
                                 notice = Notice("Moved to Recently deleted") { graph.repo.restore(screen.id) }
                                 onNavigate(PanelScreen.List())
                             },
@@ -660,7 +678,10 @@ fun PanelRoot(
             if (shown != null) {
                 UndoPill(shown.text, shown.action) {
                     notice = null
-                    shown.run?.let { run -> scope.launch { run() } }
+                    shown.run?.let { run ->
+                        Sounds.play(Sfx.UNDO)
+                        scope.launch { run() }
+                    }
                 }
             }
         }

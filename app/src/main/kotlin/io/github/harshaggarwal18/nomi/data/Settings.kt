@@ -50,6 +50,8 @@ data class NomiSettings(
     val appIcon: AppIcon = AppIcon.MATCH,
     /** A soft shadow under the floating Nomi. */
     val bubbleShadow: Boolean = true,
+    /** Little sounds for saving, ticking off, money and the rest (quiet on silent or vibrate). */
+    val sounds: Boolean = true,
     /** A round, icon-style background behind the floating buddy. */
     val bubbleBackdrop: Boolean = false,
     /** The Google account Nomi backs up to, shown as its email address. Null: not linked. */
@@ -122,6 +124,7 @@ class SettingsStore(context: Context) {
             putInt("outfit", next.outfit.coerceAtLeast(0))
             putString("appIcon", next.appIcon.name)
             putBoolean("bubbleShadow", next.bubbleShadow)
+            putBoolean("sounds", next.sounds)
             putBoolean("bubbleBackdrop", next.bubbleBackdrop)
             putString("googleAccount", next.googleAccount)
         }
@@ -165,6 +168,7 @@ class SettingsStore(context: Context) {
         outfit = prefs.getInt("outfit", 0).coerceAtLeast(0),
         appIcon = enumOr(prefs.getString("appIcon", null), AppIcon.MATCH),
         bubbleShadow = prefs.getBoolean("bubbleShadow", true),
+        sounds = prefs.getBoolean("sounds", true),
         bubbleBackdrop = prefs.getBoolean("bubbleBackdrop", false),
         googleAccount = prefs.getString("googleAccount", null),
     )

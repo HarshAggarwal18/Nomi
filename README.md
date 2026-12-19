@@ -52,6 +52,7 @@ Most note apps make you leave what you're doing: unlock, find the app, wait, typ
 - **Nomi's face tells you how you're doing** without opening anything: happy, worried when something is overdue, full when you've cleared the day.
 - **Two views of the same list.** *Simple* shows just your words, in full. *Detailed* groups them into Overdue, Today and Later. Pinch to switch.
 - **Light on battery.** See below.
+- **Little sounds.** A nom when a thought is saved, a ding when a task is done, a coin for money. One switch turns them off, and they stay quiet on silent or vibrate.
 - **Private by design.** Nomi only goes online if you link a Google account, and then only to back up to your own Drive. Share links carry the thoughts inside the link itself.
 
 ## Gestures

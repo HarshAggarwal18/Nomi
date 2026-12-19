@@ -38,6 +38,7 @@ class NomiApp : Application() {
             Palette.use(s.avatar)
         }
         Notifications.createChannels(this)
+        io.github.harshaggarwal18.nomi.ui.Sounds.init(this)
         graph.scope.launch(Dispatchers.IO) { graph.repo.purgeOld() }
         graph.scope.launch(Dispatchers.IO) { runCatching { graph.money.catchUp() } }
         graph.backup.keepUpToDate(graph.scope)

@@ -1,5 +1,7 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.ui.Sfx
+import io.github.harshaggarwal18.nomi.ui.Sounds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -177,6 +179,7 @@ fun IncomingPanel(env: PanelEnv, payload: String, dragHandle: Modifier, onSeeLis
                                 scope.launch {
                                     context.graph.repo.addShared(chosen, keepTimes)
                                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    Sounds.play(Sfx.NOM)
                                     added = chosen.size
                                 }
                             },

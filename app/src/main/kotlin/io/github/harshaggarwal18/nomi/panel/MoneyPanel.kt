@@ -1,5 +1,7 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.ui.Sfx
+import io.github.harshaggarwal18.nomi.ui.Sounds
 import io.github.harshaggarwal18.nomi.core.Repeats
 import io.github.harshaggarwal18.nomi.core.RepeatEvery
 import io.github.harshaggarwal18.nomi.core.MoneyRepeat
@@ -498,6 +500,7 @@ private fun MoneyPersonPanel(
                         .clickable(role = Role.Button) {
                             val (way, amount) = settle
                             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            Sounds.play(Sfx.COIN)
                             scope.launch {
                                 val id = graph.money.add(p.name, amount, way, LocalDate.now(), "Settled up")
                                 onNotice(Notice("Settled with ${p.name}", cheer = Moment.COIN) { graph.money.delete(id) })
@@ -548,6 +551,7 @@ private fun MoneyEditPanel(
         val minor = parsed ?: return
         if (!nameOk || !timesOk) return
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        Sounds.play(Sfx.COIN)
         val repeatEvery = every
         scope.launch {
             when {
@@ -686,6 +690,7 @@ private fun MoneyEditPanel(
             if (editing != null) {
                 SoftIconButton(Icons.Trash, "Delete", onClick = {
                     scope.launch {
+                        Sounds.play(Sfx.DELETE)
                         val row = graph.money.delete(editing.id)
                         if (row != null) onNotice(Notice("Deleted") { graph.money.putBack(row) })
                         onNavigate(screen.back)

@@ -167,6 +167,15 @@ fun Home(access: Access, actions: AccessActions) {
                 checked = settings.bubbleShadow,
                 onChange = { on -> graph.settings.update { it.copy(bubbleShadow = on) } },
             )
+            ToggleRow(
+                title = "Sounds",
+                body = "Little sounds when you save, tick off, delete, share or settle money. Quiet when your phone is on silent or vibrate.",
+                checked = settings.sounds,
+                onChange = { on ->
+                    graph.settings.update { it.copy(sounds = on) }
+                    if (on) io.github.harshaggarwal18.nomi.ui.Sounds.play(io.github.harshaggarwal18.nomi.ui.Sfx.NOM)
+                },
+            )
         }
 
         SectionLabel("How to use")

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 (2026-12-19)
+
+Nomi makes little sounds.
+
+- **Sounds for what you do:** the panel popping up and tucking away, a "nom-nom" when a thought is saved (typed, spoken, from a shared link, or eaten by Nomi), a ding when you tick a task off (and a small fanfare for the last one), a soft swish for delete, a blip for Undo, a coin for money, a whoosh for sharing, two falling notes for putting something off, a rattle when you shake Nomi, a slide when it docks at the edge, and a click when private thoughts unlock.
+- **Settings › Your buddy › Sounds** turns them all off. They are always quiet when the phone is on silent or vibrate, and follow the phone's own volume.
+- The sounds are made from scratch by `tools/make_sounds.py`, so they're free to share with the app (164 KB in all).
+
 ## 0.5.1 (2026-12-19)
 
 Fixes for the floating buddy and Money.

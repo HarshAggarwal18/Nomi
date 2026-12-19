@@ -320,6 +320,19 @@ class PanelTest {
         assertEquals(NomiArt.nomi.peek, NomiArt.facePeek)
     }
 
+    /** Every sound loads from the app's files, and the switch in settings is remembered. */
+    @Test
+    fun soundsCanBeSwitchedOff() {
+        io.github.harshaggarwal18.nomi.ui.Sfx.entries.forEach { sfx ->
+            app.resources.openRawResource(sfx.res).use { assertTrue(sfx.name, it.available() > 1000) }
+        }
+        graph.settings.update { it.copy(sounds = false) }
+        assertFalse(graph.settings.current.sounds)
+        io.github.harshaggarwal18.nomi.ui.Sounds.play(io.github.harshaggarwal18.nomi.ui.Sfx.DONE) // switched off: does nothing, no crash
+        graph.settings.update { it.copy(sounds = true) }
+        io.github.harshaggarwal18.nomi.ui.Sounds.play(io.github.harshaggarwal18.nomi.ui.Sfx.DONE)
+    }
+
     /** Every buddy has a picture for every flavour and a still for every moment. */
     @Test
     fun everyBuddyHasEveryPicture() {

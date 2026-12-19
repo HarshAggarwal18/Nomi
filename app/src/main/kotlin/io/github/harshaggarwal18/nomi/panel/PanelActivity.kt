@@ -1,5 +1,7 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.ui.Sfx
+import io.github.harshaggarwal18.nomi.ui.Sounds
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -213,6 +215,7 @@ class PanelActivity : FragmentActivity() {
                 lock.unlock(
                     onUnlocked = {
                         systemDialog = false
+                        Sounds.play(Sfx.UNLOCK)
                         unlocked = true
                         if (!finishIfHidden()) next()
                     },

@@ -1,5 +1,7 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.ui.Sfx
+import io.github.harshaggarwal18.nomi.ui.Sounds
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.widget.Toast
@@ -175,6 +177,7 @@ fun ItemPanel(env: PanelEnv, id: Long, dragHandle: Modifier, onBack: () -> Unit,
                         text = if (t.isDone) "Not done yet" else "Done",
                         onClick = {
                             haptic.performHapticFeedback(if (t.isDone) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                            Sounds.play(if (t.isDone) Sfx.UNDONE else Sfx.DONE)
                             scope.launch { graph.repo.setDone(t.id, !t.isDone) }
                             if (!t.isDone) onBack()
                         },

@@ -1,5 +1,7 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.ui.Sfx
+import io.github.harshaggarwal18.nomi.ui.Sounds
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -78,7 +80,10 @@ fun VoicePanel(
 
     LaunchedEffect(voice.state) {
         when (val s = voice.state) {
-            VoiceState.Listening -> haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            VoiceState.Listening -> {
+                haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                Sounds.play(Sfx.LISTEN)
+            }
             is VoiceState.Heard -> {
                 val spoken = SpokenThoughtParser.parse(s.text, env.now)
                 voice.clear()
@@ -88,6 +93,7 @@ fun VoicePanel(
                     val id = graph.repo.add(spoken.text, Kind.TASK, spoken.flavour, spoken.remindAt)
                     graph.events.emit(NomiEvent.Saved(id, spoken.flavour, spoken.text))
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    Sounds.play(Sfx.NOM)
                     savedId = id
                 }
             }
