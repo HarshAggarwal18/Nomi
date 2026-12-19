@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
             go(io.github.harshaggarwal18.nomi.panel.PanelActivity.listIntent(this))
         },
         openSource = {
-            go(Intent(Intent.ACTION_VIEW, "https://github.com/HarshAggarwal18/nomi".toUri()))
+            go(Intent(Intent.ACTION_VIEW, "https://github.com/HarshAggarwal18/Nomi".toUri()))
         },
     )
 

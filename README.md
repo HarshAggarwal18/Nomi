@@ -8,7 +8,7 @@
 
 Tap Nomi to see everything you told it. Shake it to add something new. No account, no internet, no ads.
 
-[![Build](https://github.com/HarshAggarwal18/nomi/actions/workflows/android.yml/badge.svg)](https://github.com/HarshAggarwal18/nomi/actions/workflows/android.yml)
+[![Build](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml/badge.svg)](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84)
 
@@ -68,9 +68,11 @@ Some phone makers (Xiaomi, Oppo, Vivo, Realme, Samsung and others) stop floating
 
 Nomi is early (v0.1) and not on the Play Store yet.
 
-1. Open the latest [Build run](https://github.com/HarshAggarwal18/nomi/actions/workflows/android.yml) and download **nomi-debug-apk**, or grab the APK from [Releases](https://github.com/HarshAggarwal18/nomi/releases) when one is published.
-2. Open the APK on your phone and allow "Install unknown apps" for your browser or file manager when asked.
+1. Download **Nomi-v….apk** from the latest [release](https://github.com/HarshAggarwal18/Nomi/releases/latest).
+2. Open it on your phone and allow "Install unknown apps" for your browser or file manager when asked.
 3. Open Nomi and follow the three welcome steps. Only "Float over other apps" is required.
+
+Want the newest unreleased build? Every [Build run](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml) on `main` has a **nomi-debug-apk** download.
 
 ## Build from source
 
@@ -92,6 +94,14 @@ The APK lands in `app/build/outputs/apk/debug/`.
 - **`app/src/test/ScreensTest.kt`** draws every main screen with Robolectric and Roborazzi. After changing UI, refresh the pictures with `./gradlew recordRoborazziDebug` and check the diff, or compare against the saved ones with `./gradlew verifyRoborazziDebug`.
 
 GitHub Actions runs the tests, Android lint and the APK build on every push.
+
+## Releasing
+
+1. Update `versionCode` and `versionName` in `app/build.gradle.kts`, and add a section for the version to [CHANGELOG.md](CHANGELOG.md).
+2. Push a matching tag, for example `git tag v0.2.0 && git push origin v0.2.0`.
+3. The [Release workflow](.github/workflows/release.yml) runs the tests, builds a shrunk release APK and publishes it with the changelog notes and a SHA-256 checksum.
+
+Releases are signed with the key in the repository secrets `NOMI_KEYSTORE_BASE64`, `NOMI_KEYSTORE_PASSWORD`, `NOMI_KEY_ALIAS` and `NOMI_KEY_PASSWORD`. Without them, the workflow signs with a temporary key and marks the release as a test build. Keep the keystore file and passwords private and backed up: Android only installs an update if it is signed with the same key.
 
 ## How it's built
 
@@ -116,7 +126,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [ ] Home-screen widget
 - [ ] Play Store / F-Droid release
 
-Ideas and bug reports are welcome in [Issues](https://github.com/HarshAggarwal18/nomi/issues).
+Ideas and bug reports are welcome in [Issues](https://github.com/HarshAggarwal18/Nomi/issues).
 
 ## Privacy
 

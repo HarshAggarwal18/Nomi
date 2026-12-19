@@ -25,8 +25,25 @@ android {
         versionName = "0.1.0"
     }
 
+    // Release signing comes from environment variables, so no key is ever stored in the repo.
+    // GitHub Actions fills them from the repository's secrets (see .github/workflows/release.yml).
+    val releaseKeystore = System.getenv("NOMI_KEYSTORE_FILE")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("NOMI_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("NOMI_KEY_ALIAS")
+                keyPassword = System.getenv("NOMI_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Without a release key (forks, local builds) the release APK is signed with the debug key
+            // so it still installs for testing.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
