@@ -259,12 +259,16 @@ object NomiArt {
     @get:DrawableRes val faceListening: Int get() = art.listening
     @get:DrawableRes val faceConfused: Int get() = art.confused
     @get:DrawableRes val faceProud: Int get() = art.proud
-    @get:DrawableRes val facePeek: Int? get() = art.peek
+    /**
+     * The half-hidden picture for resting at the screen edge. Only the plain buddy has one, so
+     * with an outfit on there is none: the outfit picture itself slides half out of sight instead.
+     */
+    @get:DrawableRes val facePeek: Int? get() = if (outfit != null) null else art.peek
     @get:DrawableRes val hungry: Int get() = art.hungry
     @get:DrawableRes val full: Int get() = art.full
 
     @DrawableRes
-    fun resting(face: RestingFace): Int = when (face) {
+    fun resting(face: RestingFace): Int = if (outfit != null) portrait else when (face) {
         RestingFace.HAPPY -> portrait
         RestingFace.WORRIED -> art.worried
         RestingFace.FULL -> art.full
@@ -273,7 +277,12 @@ object NomiArt {
 
     /** The animation for a moment, or null if this avatar has none. Each plays once, then Nomi rests again. */
     @RawRes
-    fun animation(moment: Moment): Int? = art.animations[moment]
+    fun animation(moment: Moment): Int? =
+        // The outfits are still pictures; these moments would show the buddy without its outfit
+        // while it rests, so with an outfit on it just stays dressed.
+        if (outfit != null && moment in DRESSED_MOMENTS) null else art.animations[moment]
+
+    private val DRESSED_MOMENTS = setOf(Moment.PEEK_IN, Moment.PEEK_OUT, Moment.POP_IN)
 
     /** A still stand-in when motion is off, battery saver is on, or Android is older than 9. */
     @DrawableRes
@@ -285,7 +294,7 @@ object NomiArt {
             Moment.EXCITED -> a.excited
             Moment.FULL -> a.full
             Moment.SAD -> a.empty
-            Moment.PEEK_IN -> a.peek ?: a.wink
+            Moment.PEEK_IN -> facePeek ?: if (outfit != null) portrait else a.wink
             Moment.PEEK_OUT, Moment.WAVE, Moment.POP_IN -> portrait
             Moment.SLEEP -> a.sleepy
             Moment.SEND -> a.wink

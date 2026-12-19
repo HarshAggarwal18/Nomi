@@ -94,6 +94,17 @@ class MoneyRepository(
         return id
     }
 
+    /** Undo for a repeat just made: it goes, and so does everything it added. */
+    suspend fun undoRepeat(id: Long) = catchingUp.withLock {
+        db.withTransaction {
+            val row = repeatDao.get(id) ?: return@withTransaction
+            val repeat = row.toRepeat()
+            val made = (0 until row.added).map { autoCreatedAt(Repeats.date(repeat, it))(row) }
+            made.chunked(500).forEach { dao.deleteAuto(row.person, row.amountMinor, row.way, it) }
+            repeatDao.delete(id)
+        }
+    }
+
     /** Stops a repeat. What it already added stays; Undo starts it again. */
     suspend fun stopRepeat(id: Long, stopped: Boolean = true) {
         val row = repeatDao.get(id) ?: return
@@ -116,8 +127,7 @@ class MoneyRepository(
                 val due = Repeats.due(repeat, day)
                 if (due.isEmpty()) continue
                 for (date in due) {
-                    // The same for this repeat on any phone, different from other repeats.
-                    val at = date.atStartOfDay().toMillis() + row.createdAt % 60_000
+                    val at = autoCreatedAt(date)(row)
                     dao.insert(
                         MoneyEntity(
                             person = row.person,
@@ -137,6 +147,9 @@ class MoneyRepository(
         }
         count
     }
+
+    /** The same for this repeat on any phone, and different from other repeats. */
+    private fun autoCreatedAt(date: LocalDate): (MoneyRepeatEntity) -> Long = { row -> date.atStartOfDay().toMillis() + row.createdAt % 60_000 }
 
     private fun tidy(person: String) = person.trim().replace(Regex("\\s+"), " ")
 }

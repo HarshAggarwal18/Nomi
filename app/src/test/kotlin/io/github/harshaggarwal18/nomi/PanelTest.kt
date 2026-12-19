@@ -302,6 +302,24 @@ class PanelTest {
         assertEquals(NomiArt.poni.happy, NomiArt.portrait)
     }
 
+    /**
+     * The floating buddy keeps its outfit on: when something is overdue (worried), sleepy or
+     * full, and when it rests half-hidden at the screen edge. The moods without an outfit stay.
+     */
+    @Test
+    fun outfitStaysOnTheFloatingBuddy() {
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 3) }
+        val dressed = NomiArt.nomi.outfits[2].picture
+        io.github.harshaggarwal18.nomi.core.RestingFace.entries.forEach { assertEquals(it.name, dressed, NomiArt.resting(it)) }
+        assertEquals(null, NomiArt.facePeek)
+        assertEquals(null, NomiArt.animation(io.github.harshaggarwal18.nomi.core.Moment.PEEK_IN))
+        assertEquals(dressed, NomiArt.still(io.github.harshaggarwal18.nomi.core.Moment.PEEK_IN))
+
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 0) }
+        assertEquals(NomiArt.nomi.worried, NomiArt.resting(io.github.harshaggarwal18.nomi.core.RestingFace.WORRIED))
+        assertEquals(NomiArt.nomi.peek, NomiArt.facePeek)
+    }
+
     /** Every buddy has a picture for every flavour and a still for every moment. */
     @Test
     fun everyBuddyHasEveryPicture() {
@@ -438,6 +456,20 @@ class PanelTest {
         graph.money.stopRepeat(id)
         assertTrue(graph.money.repeats.first().isEmpty())
         assertEquals(3, graph.money.entries.first().count { it.auto })
+    }
+
+    /** Undo right after making a repeat takes back what it added straight away. */
+    @Test
+    fun undoingANewRepeatTakesBackWhatItAdded(): Unit = runBlocking {
+        val before = graph.money.entries.first().size
+        val id = graph.money.repeat("Riya", 10000, MoneyWay.GAVE, RepeatEvery.DAY, java.time.LocalDate.now().minusDays(29), null, "")
+        assertEquals(before + 30, graph.money.entries.first().size)
+
+        graph.money.undoRepeat(id)
+
+        assertEquals(before, graph.money.entries.first().size)
+        assertTrue(graph.money.repeats.first().isEmpty())
+        assertEquals(0, graph.money.catchUp())
     }
 
     /** A repeat and what it added come back from a backup, and don't run twice. */

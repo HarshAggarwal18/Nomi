@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.1 (2026-12-19)
+
+Fixes for the floating buddy and Money.
+
+**Outfits**
+- The floating buddy now keeps its outfit on all the time. Before, it went back to the plain buddy whenever a task was overdue (worried face), at night (sleepy), when everything was done, during a due reminder or while listening. So picking an outfit often seemed to do nothing.
+- Resting at the screen edge, it now peeks out in its outfit. Before, it showed the plain peek picture.
+- The big buddy on the list wears the outfit too.
+- With an outfit on, the slide-into-the-edge, slide-out and pop-in animations are skipped, because they would show it without the outfit. Its other animations still play.
+
+**Floating buddy**
+- Touching the buddy while it rests on the left edge no longer flips its picture the wrong way.
+- Grabbing the buddy while it slides into the edge now keeps it out, instead of docking it anyway when the slide ends.
+- If something else happened during that slide (a save, a reminder), the buddy sometimes never finished docking. Fixed.
+- A due reminder no longer cuts short other animations every time the list changes.
+- Tapping the buddy during a reminder's bounce no longer leaves it shifted up or half faded.
+
+**Money**
+- Undo right after adding a repeating amount now also removes the amounts it had already added (for example 30 entries for a repeat started a month ago). Before, only the repeat stopped.
+
 ## 0.5.0 (2026-12-19)
 
 Link your Google account and Nomi backs up by itself. Money can repeat, and a smaller panel gets smaller text.

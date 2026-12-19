@@ -13,7 +13,6 @@ import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
@@ -106,7 +105,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
             face.translationX = if (side < 0) -hiddenPx.toFloat() else 0f
             restMirrored = false
         }
-        if (!playing) face.scaleX = if (restMirrored) -1f else 1f
+        if (!playing) mirror(restMirrored)
         peeking = side != 0
         updateShadow()
         if (!playing) showStill(restingRes)
@@ -213,8 +212,10 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
      * (Android 9+). Otherwise shows a still stand-in for a moment. Either way, ends at rest.
      */
     fun play(moment: Moment, motion: Motion, mirrored: Boolean = false, then: (() -> Unit)? = null) {
+        handOff()
         stopAnimation()
         playing = true
+        holding = null
         momentMirrored = mirrored
         onMomentEnd = then
         val token = playToken
@@ -239,7 +240,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
                 }
             })
             current = drawable
-            face.scaleX = if (momentMirrored) -1f else 1f
+            mirror(momentMirrored)
             face.setImageDrawable(drawable)
             drawable.start()
         } else {
@@ -248,40 +249,72 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     }
 
     private fun playStill(moment: Moment) {
-        face.scaleX = if (momentMirrored) -1f else 1f
+        mirror(momentMirrored)
         face.setImageResource(NomiArt.still(moment))
         postDelayed(finishRunnable, 1_200)
     }
 
     /** Hold a still face (such as "surprised" for a due reminder) until [setResting] or [clearHold]. */
     fun hold(@DrawableRes res: Int) {
+        // Already showing it: don't cut short anything, and don't redraw.
+        if (holding == res && playing) return
+        handOff()
         stopAnimation()
         playing = true
-        face.scaleX = 1f
+        holding = res
+        mirror(false)
         face.setImageResource(res)
     }
 
     fun clearHold() {
         playing = false
+        holding = null
         showStill(restingRes)
+    }
+
+    @DrawableRes private var holding: Int? = null
+
+    /**
+     * Something new is about to replace the moment playing now: whatever was waiting for that
+     * moment to end (docking at the edge, the reminder face) still happens, rather than being lost.
+     */
+    private fun handOff() {
+        val waiting = onMomentEnd ?: return
+        onMomentEnd = null
+        waiting()
+    }
+
+    /** Flips the picture to face the screen, without a press animation undoing it later. */
+    private fun mirror(on: Boolean) {
+        face.animate().cancel()
+        face.scaleX = if (on) -1f else 1f
+        face.scaleY = 1f
     }
 
     /** A gentle bounce for a due reminder: three hops, then still. */
     fun bounce() {
-        animate().cancel()
-        translationY = 0f
+        // Its own animator, so it never cuts short the fade in or out (and isn't cut short by it).
+        bounceAnimator?.cancel()
         val hop = -dp(10).toFloat()
-        fun hopOnce(left: Int) {
-            if (left == 0) return
-            animate().translationY(hop).setDuration(160).withEndAction {
-                animate().translationY(0f).setInterpolator(OvershootInterpolator()).setDuration(220).withEndAction { hopOnce(left - 1) }.start()
-            }.start()
+        bounceAnimator = android.animation.ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, 0f, hop, 0f, hop, 0f, hop, 0f).apply {
+            duration = 1_100
+            interpolator = android.view.animation.LinearInterpolator()
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    translationY = 0f
+                }
+            })
+            start()
         }
-        hopOnce(3)
     }
 
+    private var bounceAnimator: android.animation.Animator? = null
+
     fun pressed(down: Boolean) {
-        face.animate().scaleX(if (down) 0.92f else 1f).scaleY(if (down) 0.92f else 1f).setDuration(90).start()
+        // Keeps the picture facing the way it faces (flipped at the left edge).
+        val sign = if (face.scaleX < 0) -1f else 1f
+        val s = if (down) 0.92f else 1f
+        face.animate().scaleX(sign * s).scaleY(s).setDuration(90).start()
     }
 
     /** Lets TalkBack users type or talk without shaking or holding. */
@@ -299,6 +332,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     private fun finishMoment() {
         if (!playing) return
         playing = false
+        holding = null
         stopAnimation()
         showStill(restingRes)
         onMomentEnd?.invoke()
@@ -306,7 +340,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     }
 
     private fun showStill(@DrawableRes res: Int) {
-        face.scaleX = if (peekArt != null && restMirrored) -1f else 1f
+        mirror(peekArt != null && restMirrored)
         face.setImageResource(peekArt ?: res)
     }
 

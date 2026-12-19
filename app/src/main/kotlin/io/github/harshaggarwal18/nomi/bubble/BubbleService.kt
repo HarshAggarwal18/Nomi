@@ -111,7 +111,7 @@ class BubbleService : Service() {
     private var dockedAtDown = 0
     /** Peeking further out, because something is due. */
     private var peekWide = false
-    private var shownAvatar: Avatar? = null
+    private var shownLook: Pair<Avatar, Int>? = null
 
     private val holdCheck = Runnable { handle(classifier.onHoldTimer(SystemClock.uptimeMillis())) }
 
@@ -252,7 +252,7 @@ class BubbleService : Service() {
                             bubble?.play(Moment.SAD, motion) {
                                 nudging = false
                                 if (dueReminders.value.isNotEmpty()) {
-                                    bubble?.hold(NomiArt.faceSurprised)
+                                    bubble?.hold(dressed(NomiArt.faceSurprised))
                                     holdingSurprise = true
                                 }
                             }
@@ -276,9 +276,9 @@ class BubbleService : Service() {
         val now = LocalDateTime.now()
         view.setShadow(settings.bubbleShadow)
         view.setBackdrop(if (settings.bubbleBackdrop) NomiArt.art.backdrop else null)
-        if (settings.avatar != shownAvatar) {
-            // A new avatar has its own peek picture.
-            shownAvatar = settings.avatar
+        if (settings.avatar to settings.outfit != shownLook) {
+            // A new buddy or outfit has its own picture at the edge.
+            shownLook = settings.avatar to settings.outfit
             if (docked != 0) applyDock()
         }
         val newSize = dp(settings.bubbleSize.dp)
@@ -297,7 +297,7 @@ class BubbleService : Service() {
         if (nudging) {
             // The reminder animation is playing; it sets the surprised face when it ends.
         } else if (stillDue.isNotEmpty()) {
-            view.hold(NomiArt.faceSurprised)
+            view.hold(dressed(NomiArt.faceSurprised))
             holdingSurprise = true
         } else if (holdingSurprise) {
             view.clearHold()
@@ -327,6 +327,7 @@ class BubbleService : Service() {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 snapAnimator?.cancel()
+                dockingTo = 0
                 dragFromX = params.x
                 dragFromY = params.y
                 dockedAtDown = docked
@@ -361,7 +362,7 @@ class BubbleService : Service() {
                 bubble?.pressed(false)
                 if (listeningFace) {
                     listeningFace = false
-                    if (holdingSurprise) bubble?.hold(NomiArt.faceSurprised) else bubble?.clearHold()
+                    if (holdingSurprise) bubble?.hold(dressed(NomiArt.faceSurprised)) else bubble?.clearHold()
                 }
             }
             BubbleGesture.Shake -> {
@@ -432,7 +433,7 @@ class BubbleService : Service() {
             openType()
             return
         }
-        bubble?.hold(NomiArt.faceListening)
+        bubble?.hold(dressed(NomiArt.faceListening))
         listeningFace = true
         startActivity(PanelActivity.voiceIntent(this))
     }
@@ -477,6 +478,13 @@ class BubbleService : Service() {
 
     // ---------- Position ----------
 
+    /** With an outfit on, the floating buddy stays dressed instead of switching to a plain face. */
+    @androidx.annotation.DrawableRes
+    private fun dressed(@androidx.annotation.DrawableRes face: Int): Int = if (NomiArt.outfit != null) NomiArt.portrait else face
+
+    /** The side Nomi is sliding into while its "peek in" plays; 0 when none. */
+    private var dockingTo = 0
+
     /** On start or after rotating: docked stays docked, otherwise snap to the nearest side. */
     private fun placeAtEdge() {
         if (docked != 0) applyDock() else snapToEdge(animate = false)
@@ -494,7 +502,14 @@ class BubbleService : Service() {
             snapAnimator?.cancel()
             params.x = if (side < 0) 0 else screen().width() - sizePx
             runCatching { wm.updateViewLayout(view, params) }
-            view.play(Moment.PEEK_IN, motion, mirrored = side < 0) { setDocked(side) }
+            dockingTo = side
+            view.play(Moment.PEEK_IN, motion, mirrored = side < 0) {
+                // Grabbed again while sliding in: it stays out.
+                if (dockingTo == side) {
+                    dockingTo = 0
+                    setDocked(side)
+                }
+            }
         } else {
             setDocked(side)
         }

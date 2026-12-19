@@ -554,7 +554,7 @@ private fun MoneyEditPanel(
                 editing != null -> graph.money.edit(editing.id, person, minor, way, date, note)
                 repeatEvery != null -> {
                     val id = graph.money.repeat(person, minor, way, repeatEvery, date, timesParsed, note)
-                    onNotice(Notice("Adds ${MoneyFormat.amount(minor)} ${Repeats.label(repeatEvery)}. Stop it on ${person.trim()}'s page.") { graph.money.stopRepeat(id) })
+                    onNotice(Notice("Adds ${MoneyFormat.amount(minor)} ${Repeats.label(repeatEvery)}. Stop it on ${person.trim()}'s page.") { graph.money.undoRepeat(id) })
                 }
                 else -> graph.money.add(person, minor, way, date, note)
             }

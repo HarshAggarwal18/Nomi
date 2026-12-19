@@ -135,6 +135,9 @@ interface MoneyRepeatDao {
 
     @Update
     suspend fun update(entity: MoneyRepeatEntity)
+
+    @Query("DELETE FROM money_repeat WHERE id = :id")
+    suspend fun delete(id: Long)
 }
 
 @Dao
@@ -156,6 +159,9 @@ interface MoneyDao {
 
     @Query("DELETE FROM money WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM money WHERE auto = 1 AND person = :person AND amountMinor = :amountMinor AND way = :way AND createdAt IN (:createdAt)")
+    suspend fun deleteAuto(person: String, amountMinor: Long, way: String, createdAt: List<Long>)
 }
 
 @Database(

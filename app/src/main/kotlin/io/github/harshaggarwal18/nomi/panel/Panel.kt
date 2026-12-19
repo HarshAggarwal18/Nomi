@@ -676,6 +676,8 @@ fun listFace(env: PanelEnv): Int {
     val groups = Board.group(env.thoughts, env.now)
     val open = listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME).sumOf { groups[it].orEmpty().size }
     val doneToday = groups[Group.DONE].orEmpty().count { it.doneAt?.toLocalDate() == env.now.toLocalDate() }
+    // With an outfit on, the big buddy stays dressed too.
+    if (NomiArt.outfit != null) return NomiArt.portrait
     return when {
         open == 0 && doneToday > 0 -> NomiArt.full
         groups[Group.OVERDUE].orEmpty().isNotEmpty() -> NomiArt.faceWorried
