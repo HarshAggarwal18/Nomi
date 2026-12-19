@@ -47,7 +47,7 @@ val Context.graph: AppGraph get() = (applicationContext as NomiApp).graph
 
 /** Things that happened, so the bubble can react with the right face. */
 sealed interface NomiEvent {
-    data class Saved(val id: Long, val flavour: Flavour?, val text: String) : NomiEvent
+    data class Saved(val id: Long, val flavour: Flavour?, val text: String, val isPrivate: Boolean = false) : NomiEvent
     data object AllDone : NomiEvent
     data class ReminderDue(val id: Long) : NomiEvent
     data object HideBubble : NomiEvent
@@ -64,6 +64,25 @@ class AppEvents {
     private val _closePanel = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** The bubble was tapped while the panel was open: the panel closes itself. */
     val closePanel: SharedFlow<Unit> = _closePanel.asSharedFlow()
+
+    private val _voiceActive = MutableStateFlow(false)
+    /** True while Nomi is listening because its bubble is being held. The bubble stays visible then. */
+    val voiceActive: StateFlow<Boolean> = _voiceActive.asStateFlow()
+
+    private val _holding = MutableStateFlow(false)
+    /**
+     * True while a finger is on the bubble after a hold. Letting go stops listening, if it has
+     * started; a very short hold instead listens until you stop talking.
+     */
+    val holding: StateFlow<Boolean> = _holding.asStateFlow()
+
+    fun setVoiceActive(active: Boolean) {
+        _voiceActive.value = active
+    }
+
+    fun setHolding(down: Boolean) {
+        _holding.value = down
+    }
 
     fun emit(event: NomiEvent) {
         _events.tryEmit(event)

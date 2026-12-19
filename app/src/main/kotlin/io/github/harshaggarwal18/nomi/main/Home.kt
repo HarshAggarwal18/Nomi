@@ -40,7 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.harshaggarwal18.nomi.core.Motion
 import io.github.harshaggarwal18.nomi.data.BubbleSize
+import io.github.harshaggarwal18.nomi.data.Hand
 import io.github.harshaggarwal18.nomi.data.ListView
+import io.github.harshaggarwal18.nomi.data.TapAction
 import io.github.harshaggarwal18.nomi.graph
 import io.github.harshaggarwal18.nomi.ui.ClayButton
 import io.github.harshaggarwal18.nomi.ui.Nomi
@@ -124,14 +126,40 @@ fun Home(access: Access, actions: AccessActions) {
                     onSelect = { v -> graph.settings.update { it.copy(listView = v) } },
                 )
             }
-            Setting("Quick add", "Simple is one line. Detailed adds type and flavour.") {
+            Setting("Tapping Nomi", if (settings.tapAction == TapAction.LIST) "Shake Nomi to start typing." else "Opens the typing box. Swipe it up to see your list.") {
                 Segmented(
-                    options = ListView.entries,
-                    selected = settings.captureView,
-                    label = { if (it == ListView.SIMPLE) "Simple" else "Detailed" },
-                    onSelect = { v -> graph.settings.update { it.copy(captureView = v) } },
+                    options = TapAction.entries,
+                    selected = settings.tapAction,
+                    label = { if (it == TapAction.LIST) "Shows my list" else "Starts typing" },
+                    onSelect = { v -> graph.settings.update { it.copy(tapAction = v) } },
                 )
             }
+            Setting("The hand you hold your phone with", "Ticks and the send button go on this side, within reach of your thumb.") {
+                Segmented(
+                    options = listOf(Hand.LEFT, Hand.RIGHT),
+                    selected = settings.hand,
+                    label = { if (it == Hand.LEFT) "Left" else "Right" },
+                    onSelect = { v -> graph.settings.update { it.copy(hand = v) } },
+                )
+            }
+        }
+
+        SectionLabel("Private thoughts and talking")
+        Card {
+            Text(
+                "Tap the lock beside the typing box to keep a thought private. It shows as a locked row, and its reminders say only \u201ca private reminder\u201d, until you unlock with your fingerprint, face or screen lock. It hides the words from anyone looking at your phone; it does not encrypt them.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Hold Nomi and talk, then let go: your words are saved as a task. Your phone's speech service turns them into text. On some phones that happens on the phone; on others the audio goes to Google. Nomi keeps no recordings.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            AccessRow(
+                "Microphone",
+                if (access.mic) "Allowed. Hold Nomi to talk." else "Asked the first time you hold Nomi. You can allow it now.",
+                granted = access.mic,
+                onClick = actions.mic,
+            )
         }
 
         SectionLabel("Nomi on screen")
@@ -192,7 +220,14 @@ fun Home(access: Access, actions: AccessActions) {
                 deleted.forEach { t ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         NomiPicture(NomiArt.icon(t.flavour, t.kind), 36.dp)
-                        Text(t.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(
+                            if (t.isPrivate) "Private thought (restore it, then unlock to read)" else t.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (t.isPrivate) Nomi.Muted else Nomi.Cocoa,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                         SmallAction("Restore", primary = false) { scope.launch { graph.repo.restore(t.id) } }
                     }
                 }
@@ -201,8 +236,11 @@ fun Home(access: Access, actions: AccessActions) {
 
         SectionLabel("Gestures")
         Card {
-            Gesture("Tap Nomi", "Open your list")
-            Gesture("Shake or hold Nomi", "Add a thought")
+            Gesture("Tap Nomi", if (settings.tapAction == TapAction.LIST) "Open your list" else "Start typing")
+            Gesture("Shake Nomi", "Start typing")
+            Gesture("Hold Nomi and talk", "Let go to save it as a task")
+            Gesture("Swipe a row", "Right to tick, left to delete")
+            Gesture("Swipe the panel down", "Close it")
             Gesture("Pinch the list", "Switch Simple and Detailed")
             Gesture("Drag Nomi to \u2715", "Hide until you open the app")
         }

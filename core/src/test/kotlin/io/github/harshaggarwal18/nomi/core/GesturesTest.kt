@@ -30,7 +30,28 @@ class GesturesTest {
         c.onDown(100f, 100f, 0L)
         assertEquals(emptyList<BubbleGesture>(), c.onHoldTimer(300L))
         assertEquals(listOf(BubbleGesture.Hold), c.onHoldTimer(500L))
-        assertEquals(emptyList<BubbleGesture>(), c.onUp(100f, 100f, 900L))
+        assertEquals(listOf(BubbleGesture.HoldEnd), c.onUp(100f, 100f, 900L))
+    }
+
+    @Test fun `lifting after a hold ends it, for hold to talk`() {
+        val c = classifier()
+        c.onDown(0f, 0f, 0L)
+        assertEquals(listOf(BubbleGesture.Hold), c.onHoldTimer(500L))
+        assertEquals(emptyList<BubbleGesture>(), c.onMove(30f, 0f, 700L))
+        assertEquals(listOf(BubbleGesture.HoldEnd), c.onUp(30f, 0f, 2_000L))
+    }
+
+    @Test fun `a hold the system cancels is reported as cancelled`() {
+        val c = classifier()
+        c.onDown(0f, 0f, 0L)
+        c.onHoldTimer(500L)
+        assertEquals(listOf(BubbleGesture.HoldCancel), c.onCancel())
+    }
+
+    @Test fun `a late lift with no timer still gives hold then hold end`() {
+        val c = classifier()
+        c.onDown(0f, 0f, 0L)
+        assertEquals(listOf(BubbleGesture.Hold, BubbleGesture.HoldEnd), c.onUp(0f, 0f, 900L))
     }
 
     @Test fun `hold timer does nothing once dragging`() {

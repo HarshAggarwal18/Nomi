@@ -21,6 +21,8 @@ data class Thought(
     val createdAt: LocalDateTime,
     val doneAt: LocalDateTime? = null,
     val deletedAt: LocalDateTime? = null,
+    /** Hidden in the list until unlocked with fingerprint, face or the phone's PIN. */
+    val isPrivate: Boolean = false,
 ) {
     val isDone: Boolean get() = doneAt != null
     val isDeleted: Boolean get() = deletedAt != null

@@ -166,10 +166,14 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
         face.animate().scaleX(if (down) 0.92f else 1f).scaleY(if (down) 0.92f else 1f).setDuration(90).start()
     }
 
-    /** Lets TalkBack users add a thought without shaking. */
-    fun setAccessibilityAdd(onAdd: () -> Unit) {
-        ViewCompat.replaceAccessibilityAction(this, AccessibilityActionCompat.ACTION_LONG_CLICK, "Add a thought") { _, _ ->
-            onAdd()
+    /** Lets TalkBack users type or talk without shaking or holding. */
+    fun setAccessibilityActions(onType: () -> Unit, onTalk: () -> Unit) {
+        ViewCompat.replaceAccessibilityAction(this, AccessibilityActionCompat.ACTION_LONG_CLICK, "Talk to Nomi") { _, _ ->
+            onTalk()
+            true
+        }
+        ViewCompat.addAccessibilityAction(this, "Type a thought") { _, _ ->
+            onType()
             true
         }
     }

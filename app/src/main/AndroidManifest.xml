@@ -13,6 +13,18 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- The little buzz when a shake is recognised. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!--
+        Hold Nomi and talk. Asked for the first time you do it. Nomi keeps no audio: the phone's
+        speech service turns it into text.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Lets Nomi find the phone's speech service on Android 11 and newer. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:name=".NomiApp"
@@ -36,7 +48,7 @@
             </intent-filter>
         </activity>
 
-        <!-- The list and quick add. A see-through window over whatever app you were in. -->
+        <!-- The panel: list, typing and talking, in a see-through window over whatever app you were in. -->
         <activity
             android:name=".panel.PanelActivity"
             android:exported="false"

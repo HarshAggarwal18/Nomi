@@ -1,23 +1,34 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,25 +36,36 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.harshaggarwal18.nomi.core.Board
 import io.github.harshaggarwal18.nomi.core.Group
 import io.github.harshaggarwal18.nomi.core.Kind
 import io.github.harshaggarwal18.nomi.core.Thought
 import io.github.harshaggarwal18.nomi.core.TimeLabel
+import io.github.harshaggarwal18.nomi.data.Hand
 import io.github.harshaggarwal18.nomi.data.ListView
-import io.github.harshaggarwal18.nomi.ui.ClayIconButton
 import io.github.harshaggarwal18.nomi.ui.Icons
 import io.github.harshaggarwal18.nomi.ui.Nomi
 import io.github.harshaggarwal18.nomi.ui.NomiArt
@@ -53,56 +75,33 @@ import io.github.harshaggarwal18.nomi.ui.SectionLabel
 import io.github.harshaggarwal18.nomi.ui.Segmented
 import io.github.harshaggarwal18.nomi.ui.SoftIconButton
 import io.github.harshaggarwal18.nomi.ui.TickCircle
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-/** Tap Nomi: every task and note, in Simple or Detailed. */
+/**
+ * Tap Nomi: every task and note, in Simple or Detailed, with the typing box at the bottom.
+ * Everything you do often sits in the lower half of the sheet, within reach of one thumb.
+ */
 @Composable
 fun ListPanel(
     env: PanelEnv,
     view: ListView,
+    dragHandle: Modifier,
+    keyboardUp: Boolean,
     onView: (ListView) -> Unit,
-    onAdd: () -> Unit,
     onOpen: (Long) -> Unit,
     onToggle: (Long, Boolean) -> Unit,
+    onDelete: (Long) -> Unit,
     onSettings: () -> Unit,
+    onClose: () -> Unit,
+    composer: @Composable () -> Unit,
 ) {
     val groups = Board.group(env.thoughts, env.now)
-    val open = groups.filterKeys { it in setOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME) }.values.sumOf { it.size }
-    val overdue = groups[Group.OVERDUE].orEmpty().size
-    val notes = groups[Group.NOTES].orEmpty().size
-    val doneToday = groups[Group.DONE].orEmpty().count { it.doneAt?.toLocalDate() == env.now.toLocalDate() }
     val detailed = view == ListView.DETAILED
+    val rowActions = RowActions(env, onOpen, onToggle, onDelete)
 
-    PanelCard(Modifier.fillMaxSize(), color = if (detailed) Nomi.Mist else Nomi.White) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (open == 0 && doneToday > 0) "All eaten up" else "Your thoughts",
-                        style = MaterialTheme.typography.headlineMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    val (sub, ink) = when {
-                        open == 0 && doneToday > 0 -> "Nothing left to do" to Nomi.Success
-                        overdue > 0 -> "$overdue overdue, ${open - overdue} more to do" to Nomi.Overdue
-                        open == 0 && notes == 0 -> "Empty for now" to Nomi.Muted
-                        else -> "$open to do, $notes ${if (notes == 1) "note" else "notes"}" to Nomi.Muted
-                    }
-                    Text(sub, style = MaterialTheme.typography.labelMedium, color = ink)
-                }
-                ClayIconButton(Icons.Plus, "Add a thought", onAdd)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Segmented(
-                    options = listOf(ListView.SIMPLE, ListView.DETAILED),
-                    selected = view,
-                    label = { if (it == ListView.SIMPLE) "Simple" else "Detailed" },
-                    onSelect = onView,
-                    modifier = Modifier.weight(1f),
-                    track = if (detailed) Nomi.Segment else Nomi.Mist,
-                )
-                SoftIconButton(Icons.Settings, "Settings", onSettings, background = if (detailed) Nomi.White else Nomi.Mist)
-            }
-        }
+    Column(Modifier.fillMaxSize()) {
+        SheetTop(dragHandle) { ListHeader(env, groups, detailed) }
 
         Box(
             Modifier
@@ -111,99 +110,200 @@ fun ListPanel(
                 .pinchToSwitch(onSpread = { onView(ListView.DETAILED) }, onPinch = { onView(ListView.SIMPLE) })
         ) {
             if (env.thoughts.isEmpty()) {
-                EmptyList(onAdd)
+                EmptyList()
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = if (detailed) 12.dp else 16.dp, end = if (detailed) 12.dp else 16.dp, bottom = 12.dp),
+                    // Newest things sit nearest the thumb is not how lists are read, so the list
+                    // reads top-down as usual; the sheet just starts low.
+                    contentPadding = PaddingValues(start = if (detailed) 12.dp else 16.dp, end = if (detailed) 12.dp else 16.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(if (detailed) 8.dp else 0.dp),
                 ) {
-                    if (detailed) detailedItems(env, groups, onOpen, onToggle) else simpleItems(env, groups, onOpen, onToggle)
+                    if (detailed) detailedItems(groups, rowActions) else simpleItems(groups, rowActions)
                 }
             }
         }
 
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp, top = 2.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(if (detailed) Icons.PinchIn else Icons.PinchOut, contentDescription = null, tint = Nomi.Muted, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(if (detailed) "Pinch to go back to Simple" else "Spread two fingers for Detailed", style = MaterialTheme.typography.bodySmall)
+        // The typing box and the bar under it sit on white in both views, like a chat app's.
+        Column(Modifier.fillMaxWidth().background(Nomi.White)) {
+            composer()
+            if (!keyboardUp) BottomBar(env.hand, view, onView, onSettings, onClose)
         }
     }
 }
 
 @Composable
-private fun EmptyList(onAdd: () -> Unit) {
+private fun ListHeader(env: PanelEnv, groups: Map<Group, List<Thought>>, detailed: Boolean) {
+    val open = listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME).sumOf { groups[it].orEmpty().size }
+    val overdue = groups[Group.OVERDUE].orEmpty().size
+    val notes = groups[Group.NOTES].orEmpty().size
+    val doneToday = groups[Group.DONE].orEmpty().count { it.doneAt?.toLocalDate() == env.now.toLocalDate() }
+    val hidden = env.thoughts.count { !env.private.canRead(it) && !it.isDone }
+    val anyPrivate = env.thoughts.any { it.isPrivate }
+
+    Row(
+        Modifier.padding(start = 16.dp, end = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NomiPicture(
+            when {
+                open == 0 && doneToday > 0 -> NomiArt.full
+                overdue > 0 -> NomiArt.faceSad
+                env.thoughts.isEmpty() -> NomiArt.hungry
+                else -> NomiArt.faceHappy
+            },
+            40.dp,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (open == 0 && doneToday > 0) "All eaten up" else "Your thoughts",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+            val (sub, ink) = when {
+                open == 0 && doneToday > 0 -> "Nothing left to do" to Nomi.Success
+                overdue > 0 -> "$overdue overdue, ${open - overdue} more to do" to Nomi.Overdue
+                open == 0 && notes == 0 -> "Empty for now" to Nomi.Muted
+                else -> "$open to do, $notes ${if (notes == 1) "note" else "notes"}" to Nomi.Muted
+            }
+            Text(
+                sub + if (hidden > 0) " · $hidden private" else "",
+                style = MaterialTheme.typography.labelMedium,
+                color = ink,
+            )
+        }
+        if (anyPrivate) {
+            val unlocked = env.private.unlocked
+            SoftIconButton(
+                if (unlocked) Icons.Unlock else Icons.Lock,
+                if (unlocked) "Hide private thoughts again" else "Show private thoughts",
+                onClick = { if (unlocked) env.private.lock() else env.private.unlock {} },
+                background = if (unlocked) Nomi.TodayBg else if (detailed) Nomi.White else Nomi.Mist,
+            )
+        }
+    }
+}
+
+/** View switch, settings and close: at the very bottom, where the thumb rests. */
+@Composable
+private fun BottomBar(hand: Hand, view: ListView, onView: (ListView) -> Unit, onSettings: () -> Unit, onClose: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val closeButton: @Composable () -> Unit = { SoftIconButton(Icons.Down, "Close", onClose) }
+        val settingsButton: @Composable () -> Unit = { SoftIconButton(Icons.Settings, "Settings", onSettings) }
+        if (hand == Hand.LEFT) {
+            closeButton()
+            settingsButton()
+        } else {
+            settingsButton()
+        }
+        Segmented(
+            options = listOf(ListView.SIMPLE, ListView.DETAILED),
+            selected = view,
+            label = { if (it == ListView.SIMPLE) "Simple" else "Detailed" },
+            onSelect = onView,
+            modifier = Modifier.weight(1f),
+        )
+        if (hand != Hand.LEFT) closeButton()
+    }
+}
+
+@Composable
+private fun EmptyList() {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        NomiPicture(NomiArt.hungry, 120.dp)
-        Spacer(Modifier.height(12.dp))
+        NomiPicture(NomiArt.hungry, 112.dp)
+        Spacer(Modifier.height(10.dp))
         Text("Nomi is hungry", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Shake Nomi, or tap +, to feed it your first thought.",
+            "Type your first thought below. Next time, hold Nomi and just say it.",
             style = MaterialTheme.typography.bodyMedium,
             color = Nomi.CocoaBody,
         )
-        Spacer(Modifier.height(16.dp))
-        Pill("Add a thought", Nomi.Star, Nomi.Cocoa, onClick = onAdd)
     }
 }
 
+/** What a row can do. Kept together so both views behave the same. */
+private class RowActions(
+    val env: PanelEnv,
+    val open: (Long) -> Unit,
+    val toggle: (Long, Boolean) -> Unit,
+    val delete: (Long) -> Unit,
+)
+
 // ---------- Simple ----------
 
-private fun LazyListScope.simpleItems(env: PanelEnv, groups: Map<Group, List<Thought>>, onOpen: (Long) -> Unit, onToggle: (Long, Boolean) -> Unit) {
+private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowActions) {
     val tasks = listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME).flatMap { groups[it].orEmpty() }
-    items(tasks, key = { it.id }) { t -> SimpleRow(env, t, onOpen, onToggle) }
+    items(tasks, key = { it.id }) { t ->
+        Column {
+            SwipeRow(t, a, background = Nomi.White) { SimpleRow(t, a) }
+            HorizontalDivider(color = Color(0xFFEEF2F6))
+        }
+    }
 
     val notes = groups[Group.NOTES].orEmpty()
     if (notes.isNotEmpty()) {
         item(key = "notes-label") { SectionLabel("Notes", modifier = Modifier.padding(top = 14.dp, bottom = 6.dp).semantics { heading() }) }
         items(notes, key = { it.id }) { n ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpen(n.id) }
-                    .padding(vertical = 6.dp)
-            ) {
-                Box(Modifier.width(3.dp).heightIn(min = 24.dp).background(Nomi.Star))
-                Spacer(Modifier.width(12.dp))
-                Text(n.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            SwipeRow(n, a, background = Nomi.White) {
+                if (!a.env.private.canRead(n)) {
+                    LockedRow(n, a, compact = true)
+                } else {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(onClickLabel = "Open") { a.open(n.id) }
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Box(Modifier.width(3.dp).heightIn(min = 24.dp).background(if (n.isPrivate) Nomi.Caramel else Nomi.Star))
+                        Spacer(Modifier.width(12.dp))
+                        Text(n.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        if (n.isPrivate) PrivateMark()
+                    }
+                }
             }
         }
     }
-    doneSection(env, groups[Group.DONE].orEmpty(), onToggle)
+    doneSection(groups[Group.DONE].orEmpty(), a)
 }
 
 @Composable
-private fun SimpleRow(env: PanelEnv, t: Thought, onOpen: (Long) -> Unit, onToggle: (Long, Boolean) -> Unit) {
+private fun SimpleRow(t: Thought, a: RowActions) {
+    if (!a.env.private.canRead(t)) {
+        LockedRow(t, a, compact = false)
+        return
+    }
+    val env = a.env
     val late = t.isOverdue(env.now)
     val soon = t.remindAt?.toLocalDate() == env.now.toLocalDate()
-    Column {
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
-            NomiPicture(NomiArt.icon(t.flavour, t.kind), 40.dp, Modifier.alpha(if (t.isDone) 0.45f else 1f))
-            Spacer(Modifier.width(8.dp))
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clickable(onClickLabel = "Open") { onOpen(t.id) }
-                    .padding(top = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                // Every word is shown: no cut-off text in the list.
-                Text(
-                    t.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (t.isDone) Nomi.Faded else Nomi.Cocoa,
-                    textDecoration = if (t.isDone) TextDecoration.LineThrough else null,
-                )
+    HandRow(env.hand, tick = { TickCircle(t.isDone, t.text, onToggle = { a.toggle(t.id, !t.isDone) }) }) {
+        NomiPicture(NomiArt.icon(t.flavour, t.kind), 40.dp, Modifier.alpha(if (t.isDone) 0.45f else 1f))
+        Spacer(Modifier.width(8.dp))
+        Column(
+            Modifier
+                .weight(1f)
+                .clickable(onClickLabel = "Open") { a.open(t.id) }
+                .padding(top = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            // Every word is shown: no cut-off text in the list.
+            Text(
+                t.text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (t.isDone) Nomi.Faded else Nomi.Cocoa,
+                textDecoration = if (t.isDone) TextDecoration.LineThrough else null,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 t.remindAt?.let {
                     Text(
                         TimeLabel.reminder(it, env.now, env.use24h),
@@ -216,22 +316,191 @@ private fun SimpleRow(env: PanelEnv, t: Thought, onOpen: (Long) -> Unit, onToggl
                         },
                     )
                 }
+                if (t.isPrivate) PrivateMark()
             }
-            TickCircle(t.isDone, t.text, onToggle = { onToggle(t.id, !t.isDone) })
         }
-        HorizontalDivider(color = Color(0xFFEEF2F6))
     }
 }
 
-private fun LazyListScope.doneSection(env: PanelEnv, done: List<Thought>, onToggle: (Long, Boolean) -> Unit) {
+/** Puts the tick on the side of the hand holding the phone. */
+@Composable
+private fun HandRow(hand: Hand, tick: @Composable () -> Unit, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
+        if (hand == Hand.LEFT) tick()
+        content()
+        if (hand != Hand.LEFT) tick()
+    }
+}
+
+/**
+ * A private thought while locked: you can see that it is there, and when it is due,
+ * but not a word of it. Tap to unlock with your fingerprint or screen lock.
+ */
+@Composable
+private fun LockedRow(t: Thought, a: RowActions, compact: Boolean) {
+    val env = a.env
+    val at = t.remindAt
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClickLabel = "Unlock") { env.private.unlock {} }
+            .clearAndSetSemantics {
+                contentDescription = "Private " + (if (t.kind == Kind.NOTE) "note" else "task") +
+                    (at?.let { ", " + TimeLabel.reminder(it, env.now, env.use24h) } ?: "") + ". Locked."
+                onClick("Unlock") { env.private.unlock {}; true }
+            }
+            .padding(vertical = if (compact) 8.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(if (compact) 28.dp else 40.dp)
+                .clip(CircleShape)
+                .background(Nomi.Mist),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Lock, contentDescription = null, tint = Nomi.Muted, modifier = Modifier.size(if (compact) 15.dp else 20.dp))
+        }
+        Spacer(Modifier.width(if (compact) 12.dp else 8.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Dashes in place of words: something is there, nothing can be read.
+            Box(Modifier.width(150.dp).height(10.dp).clip(RoundedCornerShape(99.dp)).background(Color(0xFFE6EDF4)))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Private", style = MaterialTheme.typography.labelMedium, color = Nomi.Muted)
+                if (at != null && !t.isDone) {
+                    Text(
+                        "· " + TimeLabel.reminder(at, env.now, env.use24h),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (t.isOverdue(env.now)) Nomi.Overdue else Nomi.Muted,
+                    )
+                }
+            }
+        }
+        Text("Unlock", style = MaterialTheme.typography.labelLarge, color = Nomi.Caramel, modifier = Modifier.padding(horizontal = 8.dp))
+    }
+}
+
+@Composable
+private fun PrivateMark() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Lock, contentDescription = null, tint = Nomi.Caramel, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(3.dp))
+        Text("Private", style = MaterialTheme.typography.labelSmall, color = Nomi.Caramel)
+    }
+}
+
+/**
+ * One finger across a row: right to tick it, left to delete it (with Undo).
+ * Private rows stay put until unlocked. TalkBack gets the same as named actions.
+ */
+@Composable
+private fun SwipeRow(t: Thought, a: RowActions, background: Color, content: @Composable () -> Unit) {
+    val locked = !a.env.private.canRead(t)
+    if (locked) {
+        content()
+        return
+    }
+    val haptic = LocalHapticFeedback.current
+    var dx by remember(t.id) { mutableFloatStateOf(0f) }
+    val canTick = t.kind == Kind.TASK
+    var armed by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .semantics {
+                customActions = buildList {
+                    if (canTick) add(CustomAccessibilityAction(if (t.isDone) "Mark not done" else "Mark done") { a.toggle(t.id, !t.isDone); true })
+                    add(CustomAccessibilityAction("Delete") { a.delete(t.id); true })
+                }
+            }
+    ) {
+        val width = with(LocalDensity.current) { maxWidth.toPx() }
+        val trigger = width * 0.32f
+        val x = dx
+        val towardDone = x > 0
+        val tint by animateColorAsState(
+            when {
+                x == 0f -> Color.Transparent
+                towardDone -> if (abs(x) >= trigger) Nomi.Success else Color(0xFFD9F0E2)
+                else -> if (abs(x) >= trigger) Nomi.Overdue else Nomi.OverdueBg
+            },
+            tween(120),
+            label = "swipe",
+        )
+        // What is underneath while the row slides.
+        Row(
+            Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(16.dp))
+                .background(tint)
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val strong = abs(x) >= trigger
+            val ink = if (strong) Nomi.White else if (towardDone) Nomi.Success else Nomi.Overdue
+            if (towardDone && x != 0f) {
+                Icon(Icons.Check, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (t.isDone) "Not done" else "Done", color = ink, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.weight(1f))
+            if (!towardDone && x != 0f) {
+                Text("Delete", color = ink, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Trash, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+            }
+        }
+        Box(
+            Modifier
+                .offset { IntOffset(x.roundToInt(), 0) }
+                .background(background)
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta ->
+                        val next = (dx + delta).let { if (!canTick) it.coerceAtMost(0f) else it }
+                        val nowArmed = abs(next) >= trigger
+                        if (nowArmed != armed) {
+                            armed = nowArmed
+                            if (nowArmed) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                        }
+                        dx = next
+                    },
+                    onDragStopped = { velocity ->
+                        val v = dx
+                        val flung = abs(velocity) > 2400f && (velocity > 0) == (v > 0)
+                        val slide = Animatable(v)
+                        when {
+                            v >= trigger || (flung && v > 0 && canTick) -> {
+                                slide.animateTo(width, tween(140)) { dx = value }
+                                a.toggle(t.id, !t.isDone)
+                                dx = 0f
+                            }
+                            v <= -trigger || (flung && v < 0) -> {
+                                slide.animateTo(-width, tween(160)) { dx = value }
+                                a.delete(t.id)
+                            }
+                            else -> slide.animateTo(0f, spring(stiffness = 700f)) { dx = value }
+                        }
+                        armed = false
+                    },
+                )
+        ) { content() }
+    }
+}
+
+private fun LazyListScope.doneSection(done: List<Thought>, a: RowActions) {
     if (done.isEmpty()) return
     item(key = "done") {
         var shown by remember { mutableStateOf(false) }
+        val env = a.env
         Column(Modifier.padding(top = 14.dp)) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(Nomi.Mist, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Nomi.Mist)
                     .clickable(onClickLabel = if (shown) "Hide done" else "Show done") { shown = !shown }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 16.dp),
@@ -242,11 +511,15 @@ private fun LazyListScope.doneSection(env: PanelEnv, done: List<Thought>, onTogg
                 Text(if (shown) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = Nomi.Caramel)
             }
             if (shown) done.forEach { t ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NomiPicture(NomiArt.icon(t.flavour, t.kind), 32.dp, Modifier.alpha(0.45f))
-                    Spacer(Modifier.width(8.dp))
-                    Text(t.text, style = MaterialTheme.typography.bodyMedium, color = Nomi.Faded, textDecoration = TextDecoration.LineThrough, modifier = Modifier.weight(1f))
-                    TickCircle(true, t.text, onToggle = { onToggle(t.id, false) })
+                if (!env.private.canRead(t)) {
+                    LockedRow(t, a, compact = true)
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        NomiPicture(NomiArt.icon(t.flavour, t.kind), 32.dp, Modifier.alpha(0.45f))
+                        Spacer(Modifier.width(8.dp))
+                        Text(t.text, style = MaterialTheme.typography.bodyMedium, color = Nomi.Faded, textDecoration = TextDecoration.LineThrough, modifier = Modifier.weight(1f))
+                        TickCircle(true, t.text, onToggle = { a.toggle(t.id, false) })
+                    }
                 }
             }
         }
@@ -255,7 +528,7 @@ private fun LazyListScope.doneSection(env: PanelEnv, done: List<Thought>, onTogg
 
 // ---------- Detailed ----------
 
-private fun LazyListScope.detailedItems(env: PanelEnv, groups: Map<Group, List<Thought>>, onOpen: (Long) -> Unit, onToggle: (Long, Boolean) -> Unit) {
+private fun LazyListScope.detailedItems(groups: Map<Group, List<Thought>>, a: RowActions) {
     for (group in listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME, Group.NOTES)) {
         val list = groups[group].orEmpty()
         if (list.isEmpty()) continue
@@ -266,9 +539,12 @@ private fun LazyListScope.detailedItems(env: PanelEnv, groups: Map<Group, List<T
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp).semantics { heading() },
             )
         }
-        items(list, key = { it.id }) { t -> DetailedCard(env, t, onOpen, onToggle) }
+        items(list, key = { it.id }) { t ->
+            val isNote = t.kind == Kind.NOTE
+            SwipeRow(t, a, background = Color.Transparent) { DetailedCard(t, a, if (isNote) Nomi.Dough else Nomi.White) }
+        }
     }
-    doneSection(env, groups[Group.DONE].orEmpty(), onToggle)
+    doneSection(groups[Group.DONE].orEmpty(), a)
 }
 
 private fun label(group: Group) = when (group) {
@@ -281,16 +557,26 @@ private fun label(group: Group) = when (group) {
 }
 
 @Composable
-private fun DetailedCard(env: PanelEnv, t: Thought, onOpen: (Long) -> Unit, onToggle: (Long, Boolean) -> Unit) {
+private fun DetailedCard(t: Thought, a: RowActions, card: Color) {
+    val env = a.env
+    if (!env.private.canRead(t)) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(card).padding(horizontal = 10.dp)) {
+            LockedRow(t, a, compact = false)
+        }
+        return
+    }
     val isNote = t.kind == Kind.NOTE
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (isNote) Nomi.Dough else Nomi.White, RoundedCornerShape(22.dp))
-            .clickable(onClickLabel = "Open") { onOpen(t.id) }
-            .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 12.dp),
+            .clip(RoundedCornerShape(22.dp))
+            .background(card)
+            .clickable(onClickLabel = "Open") { a.open(t.id) }
+            .padding(start = if (env.hand == Hand.LEFT) 4.dp else 10.dp, end = if (env.hand == Hand.LEFT) 10.dp else 4.dp, top = 10.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
+        val tick: @Composable () -> Unit = { if (!isNote) TickCircle(t.isDone, t.text, onToggle = { a.toggle(t.id, !t.isDone) }) }
+        if (env.hand == Hand.LEFT) tick()
         NomiPicture(NomiArt.icon(t.flavour, t.kind), 44.dp)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -305,8 +591,9 @@ private fun DetailedCard(env: PanelEnv, t: Thought, onOpen: (Long) -> Unit, onTo
                     else -> Pill(TimeLabel.day(at, env.now) + ", " + TimeLabel.time(at, env.use24h), Nomi.LaterBg, Nomi.LaterInk)
                 }
                 t.flavour?.let { Text(NomiArt.label(it), style = MaterialTheme.typography.bodySmall) }
+                if (t.isPrivate) PrivateMark()
             }
         }
-        if (!isNote) TickCircle(t.isDone, t.text, onToggle = { onToggle(t.id, !t.isDone) })
+        if (env.hand != Hand.LEFT) tick()
     }
 }

@@ -1,6 +1,8 @@
 package io.github.harshaggarwal18.nomi.data
 
 import android.content.Context
+import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -31,6 +33,8 @@ data class ThoughtEntity(
     val updatedAt: Long,
     val doneAt: Long?,
     val deletedAt: Long?,
+    /** Added in version 2. Existing thoughts stay public. */
+    @ColumnInfo(defaultValue = "0") val isPrivate: Boolean = false,
 )
 
 @Dao
@@ -56,6 +60,9 @@ interface ThoughtDao {
     @Query("UPDATE thoughts SET remindAt = :remindAt, updatedAt = :now WHERE id = :id")
     suspend fun setReminder(id: Long, remindAt: Long?, now: Long)
 
+    @Query("UPDATE thoughts SET isPrivate = :isPrivate, updatedAt = :now WHERE id = :id")
+    suspend fun setPrivate(id: Long, isPrivate: Boolean, now: Long)
+
     @Query("UPDATE thoughts SET deletedAt = :deletedAt, updatedAt = :now WHERE id = :id")
     suspend fun setDeleted(id: Long, deletedAt: Long?, now: Long)
 
@@ -64,11 +71,19 @@ interface ThoughtDao {
     suspend fun upcomingReminders(now: Long): List<ThoughtEntity>
 
     /** Recently deleted is kept for 30 days, then really removed. */
+    @Query("DELETE FROM thoughts WHERE id = :id")
+    suspend fun deleteForever(id: Long)
+
     @Query("DELETE FROM thoughts WHERE deletedAt IS NOT NULL AND deletedAt < :cutoff")
     suspend fun purgeDeletedBefore(cutoff: Long): Int
 }
 
-@Database(entities = [ThoughtEntity::class], version = 1, exportSchema = true)
+@Database(
+    entities = [ThoughtEntity::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class NomiDatabase : RoomDatabase() {
     abstract fun thoughts(): ThoughtDao
 
@@ -92,4 +107,5 @@ fun ThoughtEntity.toThought(): Thought = Thought(
     createdAt = createdAt.toLocal(),
     doneAt = doneAt?.toLocal(),
     deletedAt = deletedAt?.toLocal(),
+    isPrivate = isPrivate,
 )

@@ -1,20 +1,27 @@
 package io.github.harshaggarwal18.nomi
 
+import android.content.ComponentName
+import android.content.IntentFilter
+import android.speech.RecognitionService
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -24,15 +31,20 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.harshaggarwal18.nomi.core.Flavour
 import io.github.harshaggarwal18.nomi.core.Kind
 import io.github.harshaggarwal18.nomi.core.Thought
+import io.github.harshaggarwal18.nomi.data.Hand
 import io.github.harshaggarwal18.nomi.data.ListView
 import io.github.harshaggarwal18.nomi.main.Access
 import io.github.harshaggarwal18.nomi.main.AccessActions
 import io.github.harshaggarwal18.nomi.main.Home
 import io.github.harshaggarwal18.nomi.main.Onboarding
-import io.github.harshaggarwal18.nomi.panel.CapturePanel
+import io.github.harshaggarwal18.nomi.panel.Composer
 import io.github.harshaggarwal18.nomi.panel.ItemPanel
 import io.github.harshaggarwal18.nomi.panel.ListPanel
 import io.github.harshaggarwal18.nomi.panel.PanelEnv
+import io.github.harshaggarwal18.nomi.panel.PrivateAccess
+import io.github.harshaggarwal18.nomi.panel.Voice
+import io.github.harshaggarwal18.nomi.panel.VoicePanel
+import io.github.harshaggarwal18.nomi.panel.VoiceState
 import io.github.harshaggarwal18.nomi.ui.Nomi
 import io.github.harshaggarwal18.nomi.ui.NomiArt
 import io.github.harshaggarwal18.nomi.ui.NomiPicture
@@ -43,6 +55,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDateTime
@@ -70,90 +83,152 @@ class ScreensTest {
             remindAt = now.withHour(17).withMinute(0), createdAt = now.minusDays(1)),
         Thought(3, "Buy milk, bread and printer paper", flavour = Flavour.SHOPPING,
             remindAt = now.withHour(19).withMinute(0), createdAt = now.minusHours(3)),
+        Thought(8, "Order the blue notebook for Riya's birthday and hide it in the cupboard", flavour = Flavour.SHOPPING,
+            remindAt = now.plusDays(2).withHour(20).withMinute(0), createdAt = now.minusHours(2), isPrivate = true),
         Thought(4, "Pay the hostel mess fees", flavour = Flavour.MONEY,
             remindAt = now.plusDays(3).withHour(9).withMinute(0), createdAt = now.minusHours(1)),
         Thought(5, "Evening run, 3 km around the campus loop", flavour = Flavour.EXERCISE, createdAt = now.minusMinutes(40)),
         Thought(6, "Idea: Nomi could hum a little tune when everything for the day is done. Maybe a sparkle too.", kind = Kind.NOTE,
             createdAt = now.minusMinutes(20)),
+        Thought(9, "Things I want to say to Dad when we talk this weekend", kind = Kind.NOTE, createdAt = now.minusMinutes(10), isPrivate = true),
         Thought(7, "Book a dentist appointment", createdAt = now.minusDays(1), doneAt = now.withHour(9).withMinute(10)),
     )
 
-    private val env = PanelEnv(now = now, use24h = false, thoughts = sample)
+    private val locked = PrivateAccess(unlocked = false, available = true, unlock = {}, lock = {})
+    private val unlocked = PrivateAccess(unlocked = true, available = true, unlock = {}, lock = {})
+
+    private fun env(private: PrivateAccess = locked, hand: Hand = Hand.RIGHT, thoughts: List<Thought> = sample) =
+        PanelEnv(now = now, use24h = false, thoughts = thoughts, private = private, hand = hand)
 
     private val graph get() = (RuntimeEnvironment.getApplication() as NomiApp).graph
 
     private val noActions = AccessActions({}, {}, {}, {}, {}, {}, {}, {}, {})
 
     @Before
-    fun clearDraft() {
+    fun setUp() {
         graph.drafts.clear()
-    }
-
-    @Test
-    fun listSimple() = shot("01_list_simple") {
-        OverApp { ListPanel(env, ListView.SIMPLE, {}, {}, {}, { _, _ -> }, {}) }
-    }
-
-    @Test
-    fun listDetailed() = shot("02_list_detailed") {
-        OverApp { ListPanel(env, ListView.DETAILED, {}, {}, {}, { _, _ -> }, {}) }
-    }
-
-    @Test
-    fun captureSimple() {
-        graph.drafts.save("Call the bank tomorrow morning about the new card")
-        shot("03_capture_simple") {
-            OverApp { CapturePanel(env, detailed = false, editId = null, onExpand = {}, onDone = {}) }
+        // Pretend the phone has a speech service, so the mic button shows.
+        val app = RuntimeEnvironment.getApplication()
+        val speech = ComponentName("com.example.speech", "com.example.speech.Service")
+        shadowOf(app.packageManager).apply {
+            addServiceIfNotPresent(speech)
+            addIntentFilterForService(speech, IntentFilter(RecognitionService.SERVICE_INTERFACE))
         }
     }
 
     @Test
-    fun captureDetailed() {
+    fun listSimple() = shot("01_list_simple") { Sheet { List(env(), ListView.SIMPLE) } }
+
+    @Test
+    fun listDetailed() = shot("02_list_detailed") { Sheet(color = Nomi.Mist) { List(env(), ListView.DETAILED) } }
+
+    @Test
+    fun listUnlocked() = shot("03_list_private_unlocked") { Sheet { List(env(private = unlocked), ListView.SIMPLE) } }
+
+    @Test
+    fun typing() {
         graph.drafts.save("Revise OS scheduling notes before Friday's quiz")
-        shot("04_capture_detailed") {
-            OverApp { CapturePanel(env, detailed = true, editId = null, onExpand = {}, onDone = {}) }
+        shot("04_typing") { Sheet(keyboard = true) { List(env(), ListView.SIMPLE, keyboardUp = true) } }
+        compose.onNodeWithText("Study task").performClick()
+        compose.onRoot().captureRoboImage("src/test/screenshots/05_typing_details.png")
+    }
+
+    @Test
+    fun typingPrivate() {
+        graph.drafts.save("Ask Riya's sister which colour she likes", isPrivate = true)
+        shot("06_typing_private") { Sheet(keyboard = true) { List(env(private = unlocked), ListView.SIMPLE, keyboardUp = true) } }
+    }
+
+    @Test
+    fun leftHand() = shot("07_list_left_hand") { Sheet { List(env(hand = Hand.LEFT), ListView.SIMPLE) } }
+
+    @Test
+    fun item() = shot("08_item") { Sheet(wrap = true) { ItemPanel(env(), id = 2, dragHandle = Modifier, onBack = {}, onEdit = {}, onDeleted = {}) } }
+
+    @Test
+    fun listEmpty() = shot("09_list_empty") { Sheet { List(env(thoughts = emptyList()), ListView.SIMPLE) } }
+
+    @Test
+    fun voiceListening() {
+        val voice = Voice(RuntimeEnvironment.getApplication())
+        voice.preview(VoiceState.Listening, partial = "Remind me to call the bank tomorrow at", level = 0.6f)
+        shot("10_voice_listening") {
+            Sheet(wrap = true, bubble = true) { VoicePanel(env(), voice, Modifier, onStart = {}, onEdit = {}, onType = {}, onDone = {}) }
         }
     }
 
     @Test
-    fun item() = shot("05_item") {
-        OverApp { ItemPanel(env, id = 2, onBack = {}, onEdit = {}, onDeleted = {}) }
-    }
-
-    @Test
-    fun listEmpty() = shot("06_list_empty") {
-        OverApp { ListPanel(PanelEnv(now, false, emptyList()), ListView.SIMPLE, {}, {}, {}, { _, _ -> }, {}) }
+    fun voiceSaved() {
+        val voice = Voice(RuntimeEnvironment.getApplication())
+        // The first row saved in an empty database gets id 1.
+        val heard = Thought(1, "Call the bank tomorrow at 11", flavour = Flavour.CALL, remindAt = now.plusDays(1).withHour(11).withMinute(0), createdAt = now)
+        voice.preview(VoiceState.Heard("remind me to call the bank tomorrow at 11"))
+        shot("11_voice_saved", wait = "Nom! Saved as a task.") {
+            Sheet(wrap = true, bubble = true) { VoicePanel(env(thoughts = listOf(heard)), voice, Modifier, onStart = {}, onEdit = {}, onType = {}, onDone = {}) }
+        }
     }
 
     @Test
     fun onboarding() {
         compose.setContent {
-            NomiTheme { Onboarding(Access(false, false, false, false), onPickView = {}, actions = noActions, onFinish = {}) }
+            NomiTheme { Onboarding(Access(false, false, false, false), onPickView = {}, onPickHand = {}, actions = noActions, onFinish = {}) }
         }
-        compose.onRoot().captureRoboImage("src/test/screenshots/07_welcome.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/12_welcome.png")
         compose.onNodeWithText("Let's go").performClick()
-        compose.onRoot().captureRoboImage("src/test/screenshots/08_choose_view.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/13_make_it_yours.png")
         compose.onNodeWithText("Next").performClick()
-        compose.onRoot().captureRoboImage("src/test/screenshots/09_permissions.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/14_permissions.png")
     }
 
     @Test
-    fun home() = shot("10_home") {
+    fun home() = shot("15_home") {
         Home(Access(overlay = true, notifications = true, exactAlarms = true, batteryFree = false), noActions)
     }
 
-    private fun shot(name: String, content: @Composable () -> Unit) {
+    @Composable
+    private fun List(env: PanelEnv, view: ListView, keyboardUp: Boolean = false) {
+        val voice = Voice(RuntimeEnvironment.getApplication())
+        ListPanel(
+            env = env,
+            view = view,
+            dragHandle = Modifier,
+            keyboardUp = keyboardUp,
+            onView = {},
+            onOpen = {},
+            onToggle = { _, _ -> },
+            onDelete = {},
+            onSettings = {},
+            onClose = {},
+            composer = {
+                key(null) {
+                    Composer(env, editId = null, autoFocus = false, voice = voice, onStartVoice = {}, onSaved = { _, _ -> }, onCancelEdit = {})
+                }
+            },
+        )
+    }
+
+    private fun shot(name: String, wait: String? = null, content: @Composable () -> Unit) {
         compose.setContent { NomiTheme(content) }
+        if (wait != null) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(wait).fetchSemanticsNodes().isNotEmpty() }
+        }
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }
 }
 
 /**
- * The panel as it really appears: another app dimmed behind, Nomi parked at the top right,
- * and the panel hanging below it.
+ * The panel as it really appears: another app dimmed behind, and the sheet rising from the
+ * bottom. Nomi fades out while the sheet is up, except while it listens. [keyboard] leaves
+ * room for the keyboard, which tests cannot draw.
  */
 @Composable
-private fun OverApp(panel: @Composable BoxScope.() -> Unit) {
+private fun Sheet(
+    color: Color = Nomi.White,
+    wrap: Boolean = false,
+    bubble: Boolean = false,
+    keyboard: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     Box(Modifier.fillMaxSize().background(Color(0xFFF6F4F0))) {
         // A stand-in for whatever app was open underneath.
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -167,10 +242,25 @@ private fun OverApp(panel: @Composable BoxScope.() -> Unit) {
             }
         }
         Box(Modifier.fillMaxSize().background(Nomi.Scrim))
-        NomiPicture(NomiArt.faceHappy, 64.dp, Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 10.dp))
-        Box(
-            Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 84.dp, bottom = 12.dp),
-            content = panel,
-        )
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (wrap) Modifier else Modifier.fillMaxHeight(if (keyboard) 0.55f else 0.7f))
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(color)
+            ) { content() }
+            if (keyboard) {
+                Box(
+                    Modifier.fillMaxWidth().height(290.dp).background(Color(0xFFDDE1E6)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Text("keyboard", color = Color(0xFF8A939E))
+                }
+            }
+        }
+        if (bubble) {
+            NomiPicture(NomiArt.faceExcited, 64.dp, Modifier.align(Alignment.TopEnd).offset(y = 470.dp).padding(end = 6.dp))
+        }
     }
 }

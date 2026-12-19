@@ -58,7 +58,12 @@ class ShakeDetector(
 /** What a touch on the bubble turned out to be. */
 sealed interface BubbleGesture {
     data object Tap : BubbleGesture
+    /** Finger held still: start talking to Nomi. Always followed by [HoldEnd] or [HoldCancel]. */
     data object Hold : BubbleGesture
+    /** Finger lifted after a [Hold]: stop listening and keep what was said. */
+    data object HoldEnd : BubbleGesture
+    /** The system took the touch away after a [Hold]: stop listening, keep nothing new. */
+    data object HoldCancel : BubbleGesture
     data object Shake : BubbleGesture
     data object DragStart : BubbleGesture
     /** Finger moved while dragging; [dx], [dy] are measured from where the touch started. */
@@ -71,6 +76,7 @@ sealed interface BubbleGesture {
  *
  * - Tap: finger lifts before [holdMs] without moving past [touchSlopPx].
  * - Hold: finger stays still for [holdMs]. The caller schedules a timer and calls [onHoldTimer].
+ *   Lifting the finger afterwards gives HoldEnd, so "hold to talk, let go to save" works.
  * - Drag: finger moves past [touchSlopPx]. Shake is only checked during a drag.
  * - Shake: recognised mid-drag; after it, the rest of that touch is ignored, so the caller
  *   can put the bubble back where it was.
@@ -82,7 +88,7 @@ class BubbleGestureClassifier(
     minSwingPx: Float,
     val holdMs: Long = 500,
 ) {
-    private enum class State { IDLE, PRESSED, DRAGGING, DONE }
+    private enum class State { IDLE, PRESSED, HOLDING, DRAGGING, DONE }
 
     private val shake = ShakeDetector(minSwingPx)
     private var state = State.IDLE
@@ -110,13 +116,14 @@ class BubbleGestureClassifier(
                 if (shake.onMove(x, timeMs)) shook() else listOf(BubbleGesture.DragStart, BubbleGesture.DragMove(dx, dy))
             }
             State.DRAGGING -> if (shake.onMove(x, timeMs)) shook() else listOf(BubbleGesture.DragMove(dx, dy))
-            State.IDLE, State.DONE -> emptyList()
+            State.IDLE, State.HOLDING, State.DONE -> emptyList()
         }
     }
 
     fun onUp(x: Float, y: Float, timeMs: Long): List<BubbleGesture> {
         val result = when (state) {
-            State.PRESSED -> if (timeMs - downAt < holdMs) listOf(BubbleGesture.Tap) else listOf(BubbleGesture.Hold)
+            State.PRESSED -> if (timeMs - downAt < holdMs) listOf(BubbleGesture.Tap) else listOf(BubbleGesture.Hold, BubbleGesture.HoldEnd)
+            State.HOLDING -> listOf(BubbleGesture.HoldEnd)
             State.DRAGGING -> listOf(BubbleGesture.DragEnd(x - startX, y - startY))
             State.IDLE, State.DONE -> emptyList()
         }
@@ -127,14 +134,18 @@ class BubbleGestureClassifier(
     /** Call this [holdMs] after [onDown]. Fires Hold if the finger is still down and still. */
     fun onHoldTimer(timeMs: Long): List<BubbleGesture> {
         if (state != State.PRESSED || timeMs - downAt < holdMs) return emptyList()
-        state = State.DONE
+        state = State.HOLDING
         return listOf(BubbleGesture.Hold)
     }
 
     fun onCancel(): List<BubbleGesture> {
-        val wasDragging = state == State.DRAGGING
+        val result = when (state) {
+            State.DRAGGING -> listOf(BubbleGesture.DragEnd(0f, 0f))
+            State.HOLDING -> listOf(BubbleGesture.HoldCancel)
+            else -> emptyList()
+        }
         state = State.IDLE
-        return if (wasDragging) listOf(BubbleGesture.DragEnd(0f, 0f)) else emptyList()
+        return result
     }
 
     private fun shook(): List<BubbleGesture> {

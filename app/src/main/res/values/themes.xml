@@ -6,12 +6,17 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <!-- See-through window for the list and quick add, shown over the app you were using. -->
-    <style name="Theme.Nomi.Panel" parent="Theme.Nomi">
+    <!--
+        See-through window for the panel, shown over the app you were using. The sheet draws its
+        own slide-in, so the window itself appears without an animation. AppCompat is needed for
+        the fingerprint dialog that older Android versions show inside the app.
+    -->
+    <style name="Theme.Nomi.Panel" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowNoTitle">true</item>
         <item name="android:backgroundDimEnabled">false</item>
-        <item name="android:windowAnimationStyle">@android:style/Animation.Toast</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>

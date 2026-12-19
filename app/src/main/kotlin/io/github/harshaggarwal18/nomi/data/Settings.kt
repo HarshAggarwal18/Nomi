@@ -9,13 +9,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class ListView { SIMPLE, DETAILED }
+
+/** The hand that holds the phone: Nomi starts on that side, and the composer's buttons sit under that thumb. */
+enum class Hand { RIGHT, LEFT }
+
+/** What a single tap on Nomi does. */
+enum class TapAction { LIST, TYPE }
 enum class BubbleSize(val dp: Int) { S(56), M(64), L(72) }
 
 data class NomiSettings(
     val onboarded: Boolean = false,
     val bubbleOn: Boolean = false,
     val listView: ListView = ListView.SIMPLE,
-    val captureView: ListView = ListView.SIMPLE,
+    val hand: Hand = Hand.RIGHT,
+    val tapAction: TapAction = TapAction.LIST,
     val bubbleSize: BubbleSize = BubbleSize.M,
     val motion: Motion = Motion.CALM,
     val followBatterySaver: Boolean = true,
@@ -42,7 +49,8 @@ class SettingsStore(context: Context) {
             putBoolean("onboarded", next.onboarded)
             putBoolean("bubbleOn", next.bubbleOn)
             putString("listView", next.listView.name)
-            putString("captureView", next.captureView.name)
+            putString("hand", next.hand.name)
+            putString("tapAction", next.tapAction.name)
             putString("bubbleSize", next.bubbleSize.name)
             putString("motion", next.motion.name)
             putBoolean("followBatterySaver", next.followBatterySaver)
@@ -62,7 +70,8 @@ class SettingsStore(context: Context) {
         onboarded = prefs.getBoolean("onboarded", false),
         bubbleOn = prefs.getBoolean("bubbleOn", false),
         listView = enumOr(prefs.getString("listView", null), ListView.SIMPLE),
-        captureView = enumOr(prefs.getString("captureView", null), ListView.SIMPLE),
+        hand = enumOr(prefs.getString("hand", null), Hand.RIGHT),
+        tapAction = enumOr(prefs.getString("tapAction", null), TapAction.LIST),
         bubbleSize = enumOr(prefs.getString("bubbleSize", null), BubbleSize.M),
         motion = enumOr(prefs.getString("motion", null), Motion.CALM),
         followBatterySaver = prefs.getBoolean("followBatterySaver", true),
@@ -73,17 +82,23 @@ class SettingsStore(context: Context) {
 }
 
 /**
- * The unfinished quick-add text. Saved as you type, so closing the box, switching apps
- * or a crash never loses a word.
+ * The unfinished thought in the typing box. Saved as you type, so closing the panel, switching
+ * apps or a crash never loses a word. A private draft is only shown again after unlocking.
  */
 class DraftStore(context: Context) {
     private val prefs = context.getSharedPreferences("nomi_draft", Context.MODE_PRIVATE)
     private val _text = MutableStateFlow(prefs.getString("text", "") ?: "")
     val text: StateFlow<String> = _text.asStateFlow()
+    val isPrivate: Boolean get() = prefs.getBoolean("private", false)
+    /** The draft right now, for reading once when the typing box opens. */
+    val current: String get() = _text.value
 
-    fun save(text: String) {
+    fun save(text: String, isPrivate: Boolean = false) {
         _text.value = text
-        prefs.edit { putString("text", text) }
+        prefs.edit {
+            putString("text", text)
+            putBoolean("private", isPrivate && text.isNotEmpty())
+        }
     }
 
     fun clear() = save("")

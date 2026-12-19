@@ -20,6 +20,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -46,6 +47,8 @@ import io.github.harshaggarwal18.nomi.core.Group
 import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.core.Motion
 import io.github.harshaggarwal18.nomi.core.Thought
+import io.github.harshaggarwal18.nomi.data.Hand
+import io.github.harshaggarwal18.nomi.data.TapAction
 import io.github.harshaggarwal18.nomi.graph
 import io.github.harshaggarwal18.nomi.main.MainActivity
 import io.github.harshaggarwal18.nomi.panel.PanelActivity
@@ -64,8 +67,11 @@ import kotlin.math.hypot
 /**
  * Keeps Nomi floating over other apps.
  *
- * Tap: your list. Shake or hold: quick add. Drag: move, then snap to the nearest edge.
- * Drop on the X at the bottom: hide.
+ * Tap: your list (or typing, if chosen in settings). Shake: type. Hold: talk, and let go
+ * to save. Drag: move, then snap to the nearest edge. Drop on the X at the bottom: hide.
+ *
+ * Nomi never moves when the panel opens: it fades out where it is, so your thumb finds it
+ * in the same place afterwards. While you hold it to talk it stays on screen.
  *
  * Battery: nothing here runs on a timer. Nomi redraws only when your thoughts change, a
  * reminder fires, or you touch it.
@@ -85,7 +91,10 @@ class BubbleService : Service() {
     private var dragFromX = 0
     private var dragFromY = 0
     private var overTarget = false
-    private var parked: Pair<Int, Int>? = null
+    private var hidden = false
+    private var listeningFace = false
+    /** A save made while Nomi was hidden behind the panel, shown when it comes back. */
+    private var pendingSave: Pair<NomiEvent.Saved, Long>? = null
     private var snapAnimator: ValueAnimator? = null
 
     private val dueReminders = MutableStateFlow<Set<Long>>(emptySet())
@@ -158,11 +167,13 @@ class BubbleService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = if (savedX >= 0) savedX else screen.width() - sizePx - margin()
-            y = if (savedY >= 0) savedY else screen.height() / 3
+            // First time: low on the side of the hand you use, where the thumb rests.
+            val left = graph.settings.current.hand == Hand.LEFT
+            x = if (savedX >= 0) savedX else if (left) margin() else screen.width() - sizePx - margin()
+            y = if (savedY >= 0) savedY else (screen.height() * 0.62f).toInt()
         }
         view.setOnTouchListener { _, e -> onTouch(e); true }
-        view.setAccessibilityAdd { openCapture() }
+        view.setAccessibilityActions(onType = { openType() }, onTalk = { openVoice() })
         view.setOnClickListener { onTap() } // for TalkBack's double tap
         wm.addView(view, params)
         bubble = view
@@ -206,9 +217,15 @@ class BubbleService : Service() {
         scope.launch {
             graph.events.events.collect { event ->
                 when (event) {
-                    is NomiEvent.Saved -> {
-                        bubble?.play(Moment.EATING, motion())
-                        showSavedToast(event)
+                    is NomiEvent.Saved -> when {
+                        // Behind the panel: eat it when Nomi comes back.
+                        hidden -> pendingSave = event to SystemClock.uptimeMillis()
+                        // Held to talk: Nomi is on screen and the panel shows Undo itself.
+                        graph.events.panelOpen.value -> bubble?.play(Moment.EATING, motion())
+                        else -> {
+                            bubble?.play(Moment.EATING, motion())
+                            showSavedToast(event)
+                        }
                     }
                     is NomiEvent.ReminderDue -> {
                         val motion = motion()
@@ -232,7 +249,8 @@ class BubbleService : Service() {
             }
         }
         scope.launch {
-            graph.events.panelOpen.collect { open -> if (open) parkForPanel() else unpark() }
+            combine(graph.events.panelOpen, graph.events.voiceActive) { open, voice -> open && !voice }
+                .collect { hide -> setHidden(hide) }
         }
     }
 
@@ -307,7 +325,16 @@ class BubbleService : Service() {
             BubbleGesture.Tap -> onTap()
             BubbleGesture.Hold -> {
                 buzz()
-                openCapture()
+                graph.events.setHolding(true)
+                openVoice()
+            }
+            BubbleGesture.HoldEnd, BubbleGesture.HoldCancel -> {
+                graph.events.setHolding(false)
+                bubble?.pressed(false)
+                if (listeningFace) {
+                    listeningFace = false
+                    if (holdingSurprise) bubble?.hold(NomiArt.faceSurprised) else bubble?.clearHold()
+                }
             }
             BubbleGesture.Shake -> {
                 handler.removeCallbacks(holdCheck)
@@ -315,14 +342,11 @@ class BubbleService : Service() {
                 buzz()
                 hideTarget()
                 moveTo(dragFromX, dragFromY, animate = true)
-                openCapture()
+                openType()
             }
             BubbleGesture.DragStart -> {
                 handler.removeCallbacks(holdCheck)
-                if (graph.events.panelOpen.value) {
-                    parked = null // the user is placing Nomi themselves
-                    graph.events.requestClosePanel()
-                }
+                if (graph.events.panelOpen.value) graph.events.requestClosePanel()
                 showTarget()
             }
             is BubbleGesture.DragMove -> {
@@ -344,13 +368,50 @@ class BubbleService : Service() {
             graph.events.requestClosePanel()
         } else {
             dueReminders.value = emptySet()
-            startActivity(PanelActivity.listIntent(this))
+            if (graph.settings.current.tapAction == TapAction.TYPE) openType() else startActivity(PanelActivity.listIntent(this))
         }
     }
 
-    private fun openCapture() {
+    private fun openType() {
         bubble?.play(Moment.HUNGRY, motion())
-        startActivity(PanelActivity.captureIntent(this))
+        startActivity(PanelActivity.typeIntent(this))
+    }
+
+    /** Hold: Nomi listens with wide eyes. Phones without a speech service get the typing box. */
+    private fun openVoice() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            openType()
+            return
+        }
+        bubble?.hold(NomiArt.faceExcited)
+        listeningFace = true
+        startActivity(PanelActivity.voiceIntent(this))
+    }
+
+    /** Fades Nomi out in place while the panel is up, and back in afterwards. Never moves it. */
+    private fun setHidden(hide: Boolean) {
+        val view = bubble ?: return
+        if (hide == hidden) return
+        hidden = hide
+        params.flags = if (hide) {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        }
+        runCatching { wm.updateViewLayout(view, params) }
+        view.animate().cancel()
+        if (hide) {
+            removeToast()
+            view.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(140).start()
+        } else {
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
+            val (event, at) = pendingSave ?: return
+            pendingSave = null
+            if (SystemClock.uptimeMillis() - at < 6_000) {
+                bubble?.play(Moment.EATING, motion())
+                showSavedToast(event)
+            }
+        }
     }
 
     private fun hideBubble() {
@@ -366,19 +427,6 @@ class BubbleService : Service() {
     }
 
     // ---------- Position ----------
-
-    private fun parkForPanel() {
-        if (parked != null) return
-        parked = params.x to params.y
-        val s = screen()
-        moveTo(s.width() - sizePx - margin(), insets().top + dp(8), animate = true, save = false)
-    }
-
-    private fun unpark() {
-        val p = parked ?: return
-        parked = null
-        moveTo(p.first, p.second, animate = true)
-    }
 
     private fun snapToEdge(animate: Boolean) {
         val s = screen()
@@ -486,7 +534,11 @@ class BubbleService : Service() {
                 setColor("#1C2541".toColorInt())
             }
             addView(TextView(context).apply {
-                text = event.flavour?.let { "Nom! Saved to ${NomiArt.label(it)}" } ?: "Nom! Saved"
+                text = when {
+                    event.isPrivate -> "Nom! Saved privately"
+                    event.flavour != null -> "Nom! Saved to ${NomiArt.label(event.flavour)}"
+                    else -> "Nom! Saved"
+                }
                 setTextColor("#FFF5E8".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             })
@@ -500,8 +552,8 @@ class BubbleService : Service() {
                 gravity = Gravity.CENTER
                 setOnClickListener {
                     scope.launch {
-                        graph.repo.delete(event.id)
-                        graph.drafts.save(event.text)
+                        graph.repo.discard(event.id)
+                        graph.drafts.save(event.text, event.isPrivate)
                     }
                     removeToast()
                     Toast.makeText(context, "Undone. Your words are back in the draft.", Toast.LENGTH_SHORT).show()

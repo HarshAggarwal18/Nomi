@@ -6,7 +6,7 @@
 
 **A little cloud that floats on your Android screen and eats your thoughts before they slip away.**
 
-Tap Nomi to see everything you told it. Shake it to add something new. No account, no internet, no ads.
+Tap Nomi to see everything you told it. Shake it to type, or hold it and just say it. Built for one hand. No account, no internet, no ads.
 
 [![Build](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml/badge.svg)](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -16,9 +16,14 @@ Tap Nomi to see everything you told it. Shake it to add something new. No accoun
 
 <table>
   <tr>
-    <td align="center"><img src="app/src/test/screenshots/01_list_simple.png" width="240" alt="Simple list" /><br/><b>Tap: Simple list</b></td>
-    <td align="center"><img src="app/src/test/screenshots/02_list_detailed.png" width="240" alt="Detailed list" /><br/><b>Pinch: Detailed list</b></td>
-    <td align="center"><img src="app/src/test/screenshots/03_capture_simple.png" width="240" alt="Quick add" /><br/><b>Shake: Quick add</b></td>
+    <td align="center"><img src="app/src/test/screenshots/01_list_simple.png" width="240" alt="Simple list with a locked private row" /><br/><b>Tap: your list</b></td>
+    <td align="center"><img src="app/src/test/screenshots/04_typing.png" width="240" alt="Typing box at the bottom" /><br/><b>Shake: type</b></td>
+    <td align="center"><img src="app/src/test/screenshots/10_voice_listening.png" width="240" alt="Nomi listening" /><br/><b>Hold: talk</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="app/src/test/screenshots/02_list_detailed.png" width="240" alt="Detailed list" /><br/><b>Pinch: Detailed</b></td>
+    <td align="center"><img src="app/src/test/screenshots/11_voice_saved.png" width="240" alt="A spoken task, saved" /><br/><b>Let go: saved</b></td>
+    <td align="center"><img src="app/src/test/screenshots/08_item.png" width="240" alt="One thought in full" /><br/><b>Every action at the bottom</b></td>
   </tr>
 </table>
 
@@ -28,7 +33,9 @@ Tap Nomi to see everything you told it. Shake it to add something new. No accoun
 
 Most note apps make you leave what you're doing: unlock, find the app, wait, type. Nomi is already on screen.
 
-- **Catch a thought in one gesture.** Shake or hold the bubble and type. Nomi guesses what kind of thought it is (call, study, shopping…) and spots times like "tomorrow 9am".
+- **Catch a thought in one gesture.** Shake the bubble and type, or hold it and talk. Nomi guesses what kind of thought it is (call, study, shopping…) and spots times like "tomorrow 9am".
+- **One hand is enough.** The panel rises from the bottom, Nomi never jumps to the top of the screen, and everything you use often sits within thumb reach: the typing box, send, the view switch, close. Pick left or right hand and the ticks and send button move to that side.
+- **Private thoughts.** Tap the lock while typing. The thought shows as a locked row (you can see something is there, not what) until you unlock with your fingerprint, face or screen lock.
 - **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone.
 - **Nomi's face tells you how you're doing** without opening anything: happy, worried when something is overdue, full when you've cleared the day.
 - **Two views of the same list.** *Simple* shows just your words, in full. *Detailed* groups them into Overdue, Today and Later. Pinch to switch.
@@ -39,19 +46,23 @@ Most note apps make you leave what you're doing: unlock, find the app, wait, typ
 
 | On the bubble | What happens |
 |---|---|
-| Tap | Open your list (tap again to close) |
-| Shake, or hold for half a second | Add a thought |
+| Tap | Open your list (or start typing, if you choose that in settings) |
+| Shake | Start typing |
+| Hold and talk, then let go | Save what you said as a task, with any time you mentioned as its reminder |
 | Drag | Move Nomi; it snaps to the nearest edge |
 | Drag onto ✕ | Hide Nomi. Turn "Float on screen" back on in the app |
 
-| In the list | What happens |
+| In the panel | What happens |
 |---|---|
-| Spread two fingers | Switch to Detailed |
-| Pinch | Switch to Simple |
-| Tap the circle | Tick a task off |
-| Tap a thought | See it in full, set a reminder, snooze, edit or delete |
+| Swipe a row right | Tick it off |
+| Swipe a row left | Delete it (with Undo) |
+| Swipe the panel down, or tap above it | Close it |
+| Drag the top of the panel up | Make it taller |
+| Spread two fingers / pinch | Switch to Detailed / Simple |
+| Tap a locked row | Unlock private thoughts until the panel closes |
+| Tap a thought | See it in full; every action is at the bottom |
 
-With TalkBack on, the bubble also offers an "Add a thought" action, so nothing depends on shaking.
+With TalkBack on, the bubble offers "Talk to Nomi" and "Type a thought" actions, and every row offers "Mark done" and "Delete", so nothing depends on shaking, holding or swiping.
 
 ## Battery
 
@@ -109,7 +120,9 @@ Releases are signed with the key in the repository secrets `NOMI_KEYSTORE_BASE64
 |---|---|---|
 | Rules and logic | `core/` | Pure Kotlin, unit tested |
 | Floating bubble | `app/.../bubble/` | A View in a foreground service, drawn with `TYPE_APPLICATION_OVERLAY` |
-| List, quick add, detail | `app/.../panel/` | Jetpack Compose in a see-through activity that opens under the bubble |
+| Panel: list, typing, talking, detail | `app/.../panel/` | Jetpack Compose bottom sheet in a see-through activity |
+| Private thoughts | `panel/PrivateLock.kt` | AndroidX Biometric: fingerprint, face or the screen lock |
+| Talking | `panel/Voice.kt` | Android's `SpeechRecognizer`; the words are parsed in `core/SpokenThought.kt` |
 | Storage | `app/.../data/` | Room (SQLite) for thoughts, SharedPreferences for settings and the draft |
 | Reminders | `app/.../reminders/` | `AlarmManager` plus a notification with Done and Snooze |
 | Welcome and settings | `app/.../main/` | Compose |
@@ -119,6 +132,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 ## Roadmap
 
 - [x] v0.1: bubble, tap for list, shake to add, Simple and Detailed views, reminders, drafts, undo
+- [x] v0.2: one-hand panel from the bottom, swipe rows, private thoughts with fingerprint, hold to talk
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos
@@ -131,6 +145,10 @@ Ideas and bug reports are welcome in [Issues](https://github.com/HarshAggarwal18
 ## Privacy
 
 Nomi stores everything in the app's private storage on your phone. The app has no internet permission, so it cannot send anything anywhere. If you have Android's own device backup turned on, your phone may include Nomi's data in that backup.
+
+**Private thoughts** are hidden, not encrypted. The words are kept in the same private storage as everything else, which other apps cannot read. Nomi hides them from anyone using or looking at your unlocked phone: in the list, in reminders (which say only "a private reminder") and in the "Saved" message. Unlocking uses Android's own fingerprint, face or screen-lock check; Nomi never sees your fingerprint or PIN. If the phone has no screen lock, private thoughts cannot be locked, and Nomi says so.
+
+**Talking to Nomi** uses your phone's speech service to turn speech into text. Nomi asks for the microphone the first time, listens only while you hold it (or until you stop talking) and keeps no recordings. On Android 12 and newer, Nomi uses the on-device recognizer when the phone has one. Otherwise the phone's default speech service is used; on many phones that is Google's, which may send the audio to Google. Typing always works without it.
 
 ## License
 

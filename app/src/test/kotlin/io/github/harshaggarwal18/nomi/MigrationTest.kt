@@ -1,0 +1,59 @@
+package io.github.harshaggarwal18.nomi
+
+import android.database.sqlite.SQLiteDatabase
+import io.github.harshaggarwal18.nomi.data.NomiDatabase
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+/**
+ * Someone updating from Nomi 0.1 keeps every thought: a database made exactly as version 1
+ * made it opens in the current version, and Room checks the upgraded tables match.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class MigrationTest {
+
+    @Test
+    fun version1DatabaseOpensWithEverythingKept() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val file = context.getDatabasePath("nomi.db")
+        file.parentFile?.mkdirs()
+        file.delete()
+
+        // Build the version 1 tables from the schema that version 1 exported.
+        val schema = JSONObject(File("schemas/io.github.harshaggarwal18.nomi.data.NomiDatabase/1.json").readText())
+            .getJSONObject("database")
+        val entity = schema.getJSONArray("entities").getJSONObject(0)
+        val table = entity.getString("tableName")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            val indices = entity.getJSONArray("indices")
+            for (i in 0 until indices.length()) {
+                db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", table))
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+            db.execSQL(
+                "INSERT INTO $table (id, text, kind, flavour, remindAt, createdAt, updatedAt, doneAt, deletedAt) " +
+                    "VALUES (7, 'Call Mom about the tickets', 'TASK', 'CALL', NULL, 1000, 1000, NULL, NULL)"
+            )
+            db.version = 1
+        }
+
+        val room = NomiDatabase.create(context)
+        val row = room.thoughts().get(7)
+        room.close()
+
+        assertEquals("Call Mom about the tickets", row?.text)
+        assertEquals("CALL", row?.flavour)
+        assertFalse("old thoughts are not private", row!!.isPrivate)
+    }
+}

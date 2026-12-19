@@ -242,6 +242,12 @@ object Icons {
     val Trash: ImageVector = stroke("trash", "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13", width = 2.2f)
     val Edit: ImageVector = stroke("edit", "M4 20h4L19 9l-4-4L4 16zM13 7l4 4", width = 2.2f)
     val Expand: ImageVector = stroke("expand", "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7", width = 2.2f)
+    val Lock: ImageVector = stroke("lock", "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3", width = 2.2f)
+    val Unlock: ImageVector = stroke("unlock", "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 6.8-1.2", width = 2.2f)
+    val Mic: ImageVector = stroke("mic", "M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3M6 11.5a6 6 0 0 0 12 0M12 17.5V20", width = 2.2f)
+    val Send: ImageVector = stroke("send", "M12 19V5M6 11l6-6 6 6", width = 2.8f)
+    val Down: ImageVector = stroke("down", "M6 9l6 6 6-6")
+    val Keyboard: ImageVector = stroke("keyboard", "M3 7h18v11H3zM7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14.5h8", width = 2.2f)
 
     private fun stroke(name: String, pathData: String, width: Float = 2.5f): ImageVector =
         ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)

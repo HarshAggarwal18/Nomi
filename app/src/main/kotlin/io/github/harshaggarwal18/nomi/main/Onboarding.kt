@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.harshaggarwal18.nomi.data.Hand
 import io.github.harshaggarwal18.nomi.data.ListView
 import io.github.harshaggarwal18.nomi.graph
 import io.github.harshaggarwal18.nomi.ui.ClayButton
@@ -48,6 +49,7 @@ import io.github.harshaggarwal18.nomi.ui.Icons
 import io.github.harshaggarwal18.nomi.ui.Nomi
 import io.github.harshaggarwal18.nomi.ui.NomiArt
 import io.github.harshaggarwal18.nomi.ui.NomiPicture
+import io.github.harshaggarwal18.nomi.ui.Segmented
 import io.github.harshaggarwal18.nomi.ui.SoftIconButton
 
 /** First run: say hello, pick a list style, then ask Android for what Nomi needs. */
@@ -55,6 +57,7 @@ import io.github.harshaggarwal18.nomi.ui.SoftIconButton
 fun Onboarding(
     access: Access,
     onPickView: (ListView) -> Unit,
+    onPickHand: (Hand) -> Unit,
     actions: AccessActions,
     onFinish: () -> Unit,
 ) {
@@ -80,7 +83,7 @@ fun Onboarding(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (step) {
                 0 -> Welcome(onNext = { step = 1 })
-                1 -> ChooseView(onPick = onPickView, onNext = { step = 2 })
+                1 -> ChooseView(onPick = onPickView, onPickHand = onPickHand, onNext = { step = 2 })
                 else -> Permissions(access, actions, onFinish)
             }
         }
@@ -139,7 +142,8 @@ private fun Welcome(onNext: () -> Unit) {
         body = "A little cloud that floats at the edge of your screen and eats your thoughts before they slip away.",
     ) {
         Hint("Tap me", "see everything you've told me")
-        Hint("Shake or hold me", "add a new thought")
+        Hint("Shake me", "type a new thought")
+        Hint("Hold me and talk", "let go and I'll write it down")
         Hint("Drag me to ✕", "send me to rest")
         Spacer(Modifier.height(4.dp))
         ClayButton("Let's go", onClick = onNext)
@@ -158,13 +162,25 @@ private fun Hint(gesture: String, what: String) {
 }
 
 @Composable
-private fun ChooseView(onPick: (ListView) -> Unit, onNext: () -> Unit) {
+private fun ChooseView(onPick: (ListView) -> Unit, onPickHand: (Hand) -> Unit, onNext: () -> Unit) {
     val settings by LocalContext.current.graph.settings.state.collectAsState()
     Sheet(
         picture = NomiArt.faceThinking,
-        title = "How do you like your list?",
-        body = "You can switch any time: pinch the list, or use the switch at its top.",
+        title = "Make me yours",
+        body = "Which hand holds your phone? I'll sit on that side, low, where your thumb can reach.",
     ) {
+        Segmented(
+            options = listOf(Hand.LEFT, Hand.RIGHT),
+            selected = settings.hand,
+            label = { if (it == Hand.LEFT) "Left hand" else "Right hand" },
+            onSelect = onPickHand,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "And your list? Switch any time: pinch it, or use the switch at its bottom.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = Nomi.Muted,
+        )
         ViewChoice(
             title = "Simple",
             body = "Just your words, in full. Tick and go.",
@@ -248,6 +264,12 @@ private fun Permissions(access: Access, actions: AccessActions, onFinish: () -> 
             granted = access.batteryFree,
             onClick = actions.battery,
             extra = "Steps for my phone" to actions.brandHelp,
+        )
+        AccessRow(
+            title = "Microphone",
+            why = "So you can hold me and talk. Optional: I'll ask the first time anyway.",
+            granted = access.mic,
+            onClick = actions.mic,
         )
         Spacer(Modifier.height(4.dp))
         ClayButton("Start floating", onClick = onFinish, enabled = access.overlay)

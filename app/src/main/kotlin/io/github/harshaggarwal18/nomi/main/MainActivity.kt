@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -15,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import io.github.harshaggarwal18.nomi.bubble.BubbleService
 import io.github.harshaggarwal18.nomi.graph
@@ -27,6 +29,7 @@ data class Access(
     val notifications: Boolean,
     val exactAlarms: Boolean,
     val batteryFree: Boolean,
+    val mic: Boolean = false,
 )
 
 class MainActivity : ComponentActivity() {
@@ -43,7 +46,8 @@ class MainActivity : ComponentActivity() {
                 if (!settings.onboarded) {
                     Onboarding(
                         access = access,
-                        onPickView = { v -> graph.settings.update { it.copy(listView = v, captureView = v) } },
+                        onPickView = { v -> graph.settings.update { it.copy(listView = v) } },
+                        onPickHand = { h -> graph.settings.update { it.copy(hand = h) } },
                         actions = actions,
                         onFinish = {
                             graph.settings.update { it.copy(onboarded = true, bubbleOn = access.overlay) }
@@ -72,10 +76,11 @@ class MainActivity : ComponentActivity() {
             notifications = Notifications.canPost(this),
             exactAlarms = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms(),
             batteryFree = power.isIgnoringBatteryOptimizations(packageName),
+            mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         )
     }
 
-    private val notificationRequest = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+    private val permissionRequest = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         access = readAccess()
     }
 
@@ -86,7 +91,7 @@ class MainActivity : ComponentActivity() {
         },
         notifications = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+                permissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 go(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
@@ -113,6 +118,13 @@ class MainActivity : ComponentActivity() {
         stopBubble = {
             graph.settings.update { it.copy(bubbleOn = false) }
             BubbleService.stop(this)
+        },
+        mic = {
+            if (access.mic) {
+                go(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+            } else {
+                permissionRequest.launch(Manifest.permission.RECORD_AUDIO)
+            }
         },
         openList = {
             go(io.github.harshaggarwal18.nomi.panel.PanelActivity.listIntent(this))
@@ -141,4 +153,5 @@ class AccessActions(
     val stopBubble: () -> Unit,
     val openList: () -> Unit,
     val openSource: () -> Unit,
+    val mic: () -> Unit = {},
 )

@@ -1,0 +1,227 @@
+package io.github.harshaggarwal18.nomi.panel
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.harshaggarwal18.nomi.NomiEvent
+import io.github.harshaggarwal18.nomi.core.Kind
+import io.github.harshaggarwal18.nomi.core.Moment
+import io.github.harshaggarwal18.nomi.core.SpokenThoughtParser
+import io.github.harshaggarwal18.nomi.core.Thought
+import io.github.harshaggarwal18.nomi.core.TimeLabel
+import io.github.harshaggarwal18.nomi.graph
+import io.github.harshaggarwal18.nomi.ui.ClayButton
+import io.github.harshaggarwal18.nomi.ui.Nomi
+import io.github.harshaggarwal18.nomi.ui.NomiArt
+import io.github.harshaggarwal18.nomi.ui.NomiPicture
+import io.github.harshaggarwal18.nomi.ui.Pill
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Hold Nomi and talk. While your finger stays on Nomi it listens; let go and what you said
+ * is saved as a task, with any time you mentioned ("tomorrow at 6") as its reminder.
+ * The result shows for a moment with Undo and Edit, then the sheet closes by itself.
+ */
+@Composable
+fun VoicePanel(
+    env: PanelEnv,
+    voice: Voice,
+    dragHandle: Modifier,
+    onStart: () -> Unit,
+    onEdit: (Long) -> Unit,
+    onType: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val graph = LocalContext.current.graph
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var savedId by remember { mutableStateOf<Long?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var touched by remember { mutableStateOf(false) }
+
+    LaunchedEffect(voice.state) {
+        when (val s = voice.state) {
+            VoiceState.Listening -> haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            is VoiceState.Heard -> {
+                val spoken = SpokenThoughtParser.parse(s.text, env.now)
+                voice.clear()
+                if (spoken == null) {
+                    problem = "Didn't catch that."
+                } else {
+                    val id = graph.repo.add(spoken.text, Kind.TASK, spoken.flavour, spoken.remindAt)
+                    graph.events.emit(NomiEvent.Saved(id, spoken.flavour, spoken.text))
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    savedId = id
+                }
+            }
+            is VoiceState.Failed -> {
+                problem = s.reason
+                voice.clear()
+            }
+            else -> Unit
+        }
+    }
+
+    // Close on its own after a moment, unless you touch the sheet.
+    LaunchedEffect(savedId, touched) {
+        if (savedId != null && !touched) {
+            delay(2_600)
+            onDone()
+        }
+    }
+
+    val saved: Thought? = savedId?.let { id -> env.thoughts.firstOrNull { it.id == id } }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    touched = true
+                }
+            }
+    ) {
+        SheetTop(dragHandle) {}
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                saved != null -> Result(env, saved, onUndo = {
+                    scope.launch { graph.repo.discard(saved.id) }
+                    onDone()
+                }, onEdit = { onEdit(saved.id) }, onPrivate = {
+                    touched = true
+                    if (env.private.available) scope.launch { graph.repo.setPrivate(saved.id, !saved.isPrivate) }
+                }, onDone = onDone)
+
+                savedId != null -> NomiPicture(NomiArt.still(Moment.EATING), 96.dp)
+
+                problem != null -> {
+                    NomiPicture(NomiArt.faceSad, 96.dp)
+                    Text(problem.orEmpty(), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                    Text("Hold Nomi to try again, or type it.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Pill("Try again", Nomi.Mist, Nomi.Cocoa, onClick = {
+                            problem = null
+                            onStart()
+                        })
+                        Pill("Type instead", Nomi.Mist, Nomi.Cocoa, onClick = onType)
+                    }
+                }
+
+                else -> Listening(voice, onStop = { voice.stop() }, onCancel = {
+                    voice.cancel()
+                    onDone()
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Listening(voice: Voice, onStop: () -> Unit, onCancel: () -> Unit) {
+    val ready = voice.state == VoiceState.Listening
+    val pulse by animateFloatAsState(1f + voice.level * 0.18f, spring(stiffness = 500f), label = "level")
+    Box(Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(120.dp)
+                .scale(if (ready) pulse * 1.08f else 1f)
+                .clip(CircleShape)
+                .background(if (ready) Nomi.Sky else Nomi.Mist)
+        )
+        NomiPicture(if (ready) NomiArt.faceExcited else NomiArt.faceThinking, 96.dp, Modifier.scale(if (ready) pulse else 1f))
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(if (ready) "Listening…" else "Getting ready…", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            if (ready) "Let go of Nomi when you're done" else "Start talking when Nomi's eyes go wide",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Nomi.Muted,
+        )
+    }
+    Text(
+        voice.partial.ifBlank { "Try: “Call mom tomorrow at 6”" },
+        fontSize = 20.sp,
+        lineHeight = 28.sp,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (voice.partial.isBlank()) Nomi.Faded else Nomi.Cocoa,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.heightIn(min = 56.dp),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Pill("Cancel", Nomi.Mist, Nomi.Cocoa, onClick = onCancel)
+        Pill("Done talking", Nomi.Star, Nomi.Cocoa, onClick = onStop)
+    }
+}
+
+@Composable
+private fun Result(env: PanelEnv, t: Thought, onUndo: () -> Unit, onEdit: () -> Unit, onPrivate: () -> Unit, onDone: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Nomi.Mist)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NomiPicture(NomiArt.icon(t.flavour, t.kind), 56.dp)
+        Column(Modifier.padding(start = 10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(t.text, style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                t.remindAt?.let { Pill(TimeLabel.reminder(it, env.now, env.use24h), Nomi.LaterBg, Nomi.LaterInk) }
+                if (t.isPrivate) Pill("Private", Nomi.TodayBg, Nomi.TodayInk)
+            }
+        }
+    }
+    Text("Nom! Saved as a task.", style = MaterialTheme.typography.labelLarge, color = Nomi.Success)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Pill("Undo", Nomi.Mist, Nomi.Overdue, onClick = onUndo)
+        Pill("Edit", Nomi.Mist, Nomi.Cocoa, onClick = onEdit)
+        Pill(if (t.isPrivate) "Unhide" else "Make private", Nomi.Mist, Nomi.Cocoa, onClick = onPrivate)
+    }
+    ClayButton("Done", onClick = onDone, modifier = Modifier.fillMaxWidth())
+}

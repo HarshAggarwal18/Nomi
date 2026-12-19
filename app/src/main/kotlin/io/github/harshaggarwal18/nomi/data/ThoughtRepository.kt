@@ -20,7 +20,7 @@ class ThoughtRepository(
 
     suspend fun get(id: Long): Thought? = dao.get(id)?.toThought()
 
-    suspend fun add(text: String, kind: Kind, flavour: Flavour?, remindAt: LocalDateTime?): Long {
+    suspend fun add(text: String, kind: Kind, flavour: Flavour?, remindAt: LocalDateTime?, isPrivate: Boolean = false): Long {
         val now = clock()
         val id = dao.insert(
             ThoughtEntity(
@@ -32,13 +32,14 @@ class ThoughtRepository(
                 updatedAt = now,
                 doneAt = null,
                 deletedAt = null,
+                isPrivate = isPrivate,
             )
         )
         remindAt?.let { reminders.schedule(id, it.toMillis()) }
         return id
     }
 
-    suspend fun edit(id: Long, text: String, kind: Kind, flavour: Flavour?, remindAt: LocalDateTime?) {
+    suspend fun edit(id: Long, text: String, kind: Kind, flavour: Flavour?, remindAt: LocalDateTime?, isPrivate: Boolean) {
         val row = dao.get(id) ?: return
         dao.update(
             row.copy(
@@ -47,6 +48,7 @@ class ThoughtRepository(
                 flavour = flavour?.name,
                 remindAt = remindAt?.toMillis(),
                 updatedAt = clock(),
+                isPrivate = isPrivate,
             )
         )
         reminders.cancel(id)
@@ -62,6 +64,8 @@ class ThoughtRepository(
             dao.get(id)?.remindAt?.takeIf { it > now }?.let { reminders.schedule(id, it) }
         }
     }
+
+    suspend fun setPrivate(id: Long, isPrivate: Boolean) = dao.setPrivate(id, isPrivate, clock())
 
     suspend fun setReminder(id: Long, at: LocalDateTime?) {
         dao.setReminder(id, at?.toMillis(), clock())
@@ -79,6 +83,12 @@ class ThoughtRepository(
     suspend fun delete(id: Long) {
         dao.setDeleted(id, clock(), clock())
         reminders.cancel(id)
+    }
+
+    /** Removes a thought that was saved by mistake, such as an undone voice capture. Not kept in Recently deleted. */
+    suspend fun discard(id: Long) {
+        reminders.cancel(id)
+        dao.deleteForever(id)
     }
 
     suspend fun restore(id: Long) {

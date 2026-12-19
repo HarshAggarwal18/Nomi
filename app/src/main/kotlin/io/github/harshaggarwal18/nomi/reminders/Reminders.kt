@@ -100,7 +100,12 @@ class ReminderReceiver : BroadcastReceiver() {
                         val thought = graph.repo.get(id) ?: return@launch
                         if (thought.isDone || thought.isDeleted) return@launch
                         graph.events.emit(NomiEvent.ReminderDue(id))
-                        show(context, id, thought.text, thought.flavour?.let { NomiArt.flavour(it) } ?: NomiArt.faceSurprised)
+                        if (thought.isPrivate) {
+                            // Never show a private thought's words outside the unlocked list.
+                            show(context, id, context.getString(R.string.reminder_private_text), R.drawable.nomi_face_wink, private = true)
+                        } else {
+                            show(context, id, thought.text, thought.flavour?.let { NomiArt.flavour(it) } ?: NomiArt.faceSurprised)
+                        }
                     }
                     ACTION_DONE -> {
                         graph.repo.setDone(id, true)
@@ -117,7 +122,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun show(context: Context, id: Long, text: String, iconRes: Int) {
+    private fun show(context: Context, id: Long, text: String, iconRes: Int, private: Boolean = false) {
         if (!Notifications.canPost(context)) return
         val open = PendingIntent.getActivity(
             context,
@@ -128,14 +133,18 @@ class ReminderReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, Notifications.CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_nomi)
             .setLargeIcon(BitmapFactory.decodeResource(context.resources, iconRes))
-            .setContentTitle(context.getString(R.string.reminder_title))
+            .setContentTitle(context.getString(if (private) R.string.reminder_private_title else R.string.reminder_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .addAction(0, context.getString(R.string.action_done), action(context, id, ACTION_DONE))
+            .setVisibility(if (private) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
+            .apply {
+                // Ticking off something you can't see would be odd: private ones only snooze.
+                if (!private) addAction(0, context.getString(R.string.action_done), action(context, id, ACTION_DONE))
+            }
             .addAction(0, context.getString(R.string.action_snooze), action(context, id, ACTION_SNOOZE))
             .build()
         try {
