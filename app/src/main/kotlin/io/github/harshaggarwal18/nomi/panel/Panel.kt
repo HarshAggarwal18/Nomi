@@ -139,7 +139,13 @@ class PanelEnv(
 )
 
 /** A short message at the bottom of the panel, with Undo (or another action). */
-class Notice(val text: String, val action: String? = "Undo", val run: (suspend () -> Unit)? = null)
+class Notice(
+    val text: String,
+    val action: String? = "Undo",
+    /** The big Nomi reacts to it, such as flipping a coin when you settle up. */
+    val cheer: Moment? = null,
+    val run: (suspend () -> Unit)? = null,
+)
 
 /**
  * The panel is a sheet that rises from the bottom of the screen, where the thumb is, with
@@ -202,13 +208,14 @@ fun PanelRoot(
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     LaunchedEffect(screen) { if (screen !is PanelScreen.List) selection = null }
     val drag = remember { DragState() }
-    var eating by remember { mutableStateOf(false) }
-    LaunchedEffect(eating) {
-        if (eating) {
-            delay(1_400)
-            eating = false
-        }
+    // A moment the big Nomi plays once: eating a dropped task, a coin for settling up, a paper plane for sharing.
+    var cloudMoment by remember { mutableStateOf<Moment?>(null) }
+    var cloudMomentKey by remember { mutableIntStateOf(0) }
+    fun cheer(moment: Moment) {
+        cloudMoment = moment
+        cloudMomentKey++
     }
+    LaunchedEffect(notice) { notice?.cheer?.let { cheer(it) } }
 
     // Resizing tries sizes out live and keeps them only on Done.
     var tryHeight by remember { mutableFloatStateOf(settings.panelHeight) }
@@ -254,7 +261,7 @@ fun PanelRoot(
 
     // Dropped on Nomi: a task is done, a note is cleared away. Either can be undone.
     fun eat(t: Thought) {
-        eating = true
+        cheer(Moment.EATING)
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
         if (t.kind == Kind.TASK) {
             scope.launch { graph.repo.setDone(t.id, true) }
@@ -303,12 +310,13 @@ fun PanelRoot(
         // The big Nomi sits on the list, money and shared-thoughts sheets.
         val cloudPicture: Int? = when (screen) {
             is PanelScreen.List, PanelScreen.Resize -> when {
-                eating -> NomiArt.still(Moment.EATING)
+                cloudMoment != null -> NomiArt.still(cloudMoment!!)
                 resizing -> NomiArt.faceWink
                 else -> listFace(env)
             }
             PanelScreen.Money, is PanelScreen.MoneyPerson -> NomiArt.flavour(Flavour.MONEY)
-            is PanelScreen.Incoming -> NomiArt.faceExcited
+            // A link that would not open gets a puzzled look.
+            is PanelScreen.Incoming -> if (ShareCodec.decode(screen.payload, now).isNullOrEmpty()) NomiArt.faceConfused else NomiArt.faceExcited
             else -> null
         }
         val cloudSpace = if (cloudPicture != null) CLOUD_ABOVE else 0.dp
@@ -423,6 +431,7 @@ fun PanelRoot(
                 if (picked.isNotEmpty()) {
                     val payload = ShareCodec.encode(picked, withTimes)
                     selection = null
+                    cheer(Moment.SEND)
                     onShare(ShareCodec.message(picked.take(ShareCodec.MAX_THOUGHTS), withTimes, ShareCodec.link(payload)))
                 }
             },
@@ -481,7 +490,7 @@ fun PanelRoot(
                                     notice = Notice("Moved to Recently deleted") { graph.repo.restore(id) }
                                 },
                                 onSettings = {
-                                    context.startActivity(io.github.harshaggarwal18.nomi.main.MainActivity.settingsIntent(context))
+                                    context.startActivity(io.github.harshaggarwal18.nomi.main.HomeActivity.settingsIntent(context))
                                     onClose()
                                 },
                                 onClose = close,
@@ -577,6 +586,9 @@ fun PanelRoot(
             if (cloudPicture != null) {
                 BigCloud(
                     picture = cloudPicture,
+                    moment = cloudMoment,
+                    momentKey = cloudMomentKey,
+                    onMomentEnd = { cloudMoment = null },
                     drag = drag,
                     slop = slop,
                     onTap = close,
@@ -656,9 +668,9 @@ fun listFace(env: PanelEnv): Int {
     val doneToday = groups[Group.DONE].orEmpty().count { it.doneAt?.toLocalDate() == env.now.toLocalDate() }
     return when {
         open == 0 && doneToday > 0 -> NomiArt.full
-        groups[Group.OVERDUE].orEmpty().isNotEmpty() -> NomiArt.faceSad
+        groups[Group.OVERDUE].orEmpty().isNotEmpty() -> NomiArt.faceWorried
         env.thoughts.isEmpty() -> NomiArt.hungry
-        else -> NomiArt.faceHappy
+        else -> NomiArt.portrait
     }
 }
 

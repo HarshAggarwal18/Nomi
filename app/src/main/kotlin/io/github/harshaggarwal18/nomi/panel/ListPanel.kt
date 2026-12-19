@@ -339,7 +339,7 @@ private fun SelectionBar(env: PanelEnv, selection: SelectionActions) {
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        HorizontalDivider(color = Color(0xFFEEF2F6))
+        HorizontalDivider(color = Nomi.Line)
         if (picked.any { it.remindAt != null && it.kind == Kind.TASK }) {
             Row(
                 Modifier
@@ -497,7 +497,7 @@ private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowA
     items(tasks, key = { it.id }) { t ->
         Column {
             Liftable(t, a) { SwipeRow(t, a, background = Nomi.White) { SimpleRow(t, a) } }
-            HorizontalDivider(color = Color(0xFFEEF2F6))
+            HorizontalDivider(color = Nomi.Line)
         }
     }
 
@@ -619,7 +619,7 @@ private fun LockedRow(t: Thought, a: RowActions, compact: Boolean) {
         Spacer(Modifier.width(if (compact) 12.dp else 8.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // Dashes in place of words: something is there, nothing can be read.
-            Box(Modifier.width(150.dp).height(10.dp).clip(RoundedCornerShape(99.dp)).background(Color(0xFFE6EDF4)))
+            Box(Modifier.width(150.dp).height(10.dp).clip(RoundedCornerShape(99.dp)).background(Nomi.Placeholder))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Private", style = MaterialTheme.typography.labelMedium, color = Nomi.Muted)
                 if (at != null && !t.isDone) {
@@ -677,7 +677,7 @@ private fun SwipeRow(t: Thought, a: RowActions, background: Color, content: @Com
         val tint by animateColorAsState(
             when {
                 x == 0f -> Color.Transparent
-                towardDone -> if (abs(x) >= trigger) Nomi.Success else Color(0xFFD9F0E2)
+                towardDone -> if (abs(x) >= trigger) Nomi.Success else Nomi.SuccessBg
                 else -> if (abs(x) >= trigger) Nomi.Overdue else Nomi.OverdueBg
             },
             tween(120),
@@ -840,7 +840,7 @@ private fun DetailedCard(t: Thought, a: RowActions, card: Color) {
                 val at = t.remindAt
                 when {
                     isNote -> Text("Note", style = MaterialTheme.typography.bodySmall)
-                    at == null -> Pill("No reminder", Color(0xFFEEF2F6), Nomi.CocoaBody)
+                    at == null -> Pill("No reminder", Nomi.Line, Nomi.CocoaBody)
                     at.isBefore(env.now) -> Pill(TimeLabel.day(at, env.now) + ", " + TimeLabel.time(at, env.use24h), Nomi.OverdueBg, Nomi.Overdue)
                     at.toLocalDate() == env.now.toLocalDate() -> Pill("Today, " + TimeLabel.time(at, env.use24h), Nomi.TodayBg, Nomi.TodayInk)
                     else -> Pill(TimeLabel.day(at, env.now) + ", " + TimeLabel.time(at, env.use24h), Nomi.LaterBg, Nomi.LaterInk)

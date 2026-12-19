@@ -25,7 +25,7 @@ class MigrationTest {
     @Test
     fun version1DatabaseOpensWithEverythingKept() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val file = context.getDatabasePath("nomi.db")
+        val file = context.getDatabasePath(TEST_DB)
         file.parentFile?.mkdirs()
         file.delete()
 
@@ -49,7 +49,7 @@ class MigrationTest {
             db.version = 1
         }
 
-        val room = NomiDatabase.create(context)
+        val room = NomiDatabase.create(context, TEST_DB)
         val row = room.thoughts().get(7)
         room.close()
 
@@ -62,7 +62,7 @@ class MigrationTest {
     @Test
     fun version2DatabaseOpensWithMoneyAdded() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val file = context.getDatabasePath("nomi.db")
+        val file = context.getDatabasePath(TEST_DB)
         file.parentFile?.mkdirs()
         file.delete()
 
@@ -85,7 +85,7 @@ class MigrationTest {
             db.version = 2
         }
 
-        val room = NomiDatabase.create(context)
+        val room = NomiDatabase.create(context, TEST_DB)
         val row = room.thoughts().get(3)
         val money = room.money().all()
         room.close()
@@ -93,5 +93,13 @@ class MigrationTest {
         assertEquals("Gift for Riya", row?.text)
         assertTrue("still private", row!!.isPrivate)
         assertTrue("the money table starts empty", money.isEmpty())
+    }
+
+    private companion object {
+        /**
+         * Not "nomi.db": the app opens that one itself when the test starts (it clears out old
+         * deleted thoughts), and the two racing over one file made this test fail now and then.
+         */
+        const val TEST_DB = "migration-test.db"
     }
 }

@@ -34,6 +34,22 @@ import io.github.harshaggarwal18.nomi.ui.NomiArt
 @SuppressLint("ViewConstructor")
 class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
 
+    /** A soft oval under Nomi, so it looks like it floats above the app. Drawn once, never animated. */
+    private val shadow = ShadowView(context)
+
+    /** The optional round background, like the app icon's, behind Nomi. */
+    private val backdrop = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                outline.setOval(0, 0, view.width, view.height)
+            }
+        }
+        clipToOutline = true
+        visibility = View.GONE
+    }
+
     private val face = ImageView(context).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -58,13 +74,15 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     }
 
     private var current: Drawable? = null
-    @DrawableRes private var restingRes: Int = NomiArt.faceHappy
+    @DrawableRes private var restingRes: Int = NomiArt.portrait
     private var playing = false
     private var onMomentEnd: (() -> Unit)? = null
     private var playToken = 0
     private val finishRunnable = Runnable { finishMoment() }
 
     init {
+        addView(shadow, shadowParams(sizePx))
+        addView(backdrop, backdropParams(sizePx))
         addView(face, LayoutParams(sizePx, sizePx))
         addView(badge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
         clipChildren = false
@@ -77,10 +95,59 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
      * Docked into a screen edge, only part of Nomi shows. The window is narrowed to that part;
      * docked on the left, the face slides left so its right half (one eye) is what shows.
      */
-    fun peek(side: Int, hiddenPx: Int) {
-        face.translationX = if (side < 0) -hiddenPx.toFloat() else 0f
+    fun peek(side: Int, hiddenPx: Int, @DrawableRes peekArt: Int? = null) {
+        this.peekArt = if (side != 0) peekArt else null
+        if (this.peekArt != null) {
+            // The peek picture is already half hidden behind its own right edge. On the right of the
+            // screen, slide it so that edge meets the screen's; on the left, mirror it instead.
+            face.translationX = if (side > 0) -hiddenPx.toFloat() else 0f
+            restMirrored = side < 0
+        } else {
+            face.translationX = if (side < 0) -hiddenPx.toFloat() else 0f
+            restMirrored = false
+        }
+        if (!playing) face.scaleX = if (restMirrored) -1f else 1f
         peeking = side != 0
+        updateShadow()
+        if (!playing) showStill(restingRes)
         updateDescription()
+    }
+
+    @DrawableRes private var peekArt: Int? = null
+    /** Docked on the left with a peek picture: the picture is flipped to face the screen. */
+    private var restMirrored = false
+    /** The moment playing now is flipped, for peeking in and out on the left edge. */
+    private var momentMirrored = false
+
+    /** Turns the shadow under Nomi on or off (Settings: "Shadow under Nomi"). */
+    fun setShadow(on: Boolean) {
+        shadowOn = on
+        updateShadow()
+    }
+
+    private var shadowOn = true
+
+    private fun updateShadow() {
+        // At the edge only part of Nomi shows, so a shadow or circle for the whole of it would look wrong.
+        shadow.visibility = if (shadowOn && !peeking) View.VISIBLE else View.GONE
+        backdrop.visibility = if (backdropRes != null && !peeking) View.VISIBLE else View.GONE
+        // Inside the circle, Nomi shrinks a little so its puffs stay within it.
+        val size = face.layoutParams.width
+        val circle = backdrop.visibility == View.VISIBLE
+        val inset = if (circle) (size * 0.14f).toInt() else 0
+        // The circle sits a little high, leaving room for the shadow: centre Nomi in it.
+        val lift = if (circle) (size * 0.03f).toInt() else 0
+        face.setPadding(inset, inset - lift, inset, inset + lift)
+    }
+
+    @DrawableRes private var backdropRes: Int? = null
+
+    /** Shows [res] in a circle behind Nomi, or nothing when null (Settings: "Round background"). */
+    fun setBackdrop(@DrawableRes res: Int?) {
+        if (res == backdropRes) return
+        backdropRes = res
+        if (res != null) backdrop.setImageResource(res) else backdrop.setImageDrawable(null)
+        updateShadow()
     }
 
     private var peeking = false
@@ -112,7 +179,20 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
             lp.width = sizePx
             lp.height = sizePx
             face.layoutParams = lp
+            shadow.layoutParams = shadowParams(sizePx)
+            backdrop.layoutParams = backdropParams(sizePx)
+            updateShadow()
         }
+    }
+
+    /** A circle a little smaller than the bubble, so the shadow still shows under it. */
+    private fun backdropParams(sizePx: Int) = (sizePx * 0.92f).toInt().let { d ->
+        LayoutParams(d, d, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = (sizePx * 0.01f).toInt() }
+    }
+
+    /** Under Nomi's feet: most of its width, a sliver of its height, inside the bubble's own square. */
+    private fun shadowParams(sizePx: Int) = LayoutParams((sizePx * 0.62f).toInt(), (sizePx * 0.13f).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+        topMargin = (sizePx * 0.84f).toInt()
     }
 
     /** The still face Nomi shows when nothing is happening. */
@@ -132,13 +212,14 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
      * Plays a moment once, if [motion] allows it and the phone can play animated WebP natively
      * (Android 9+). Otherwise shows a still stand-in for a moment. Either way, ends at rest.
      */
-    fun play(moment: Moment, motion: Motion, then: (() -> Unit)? = null) {
+    fun play(moment: Moment, motion: Motion, mirrored: Boolean = false, then: (() -> Unit)? = null) {
         stopAnimation()
         playing = true
+        momentMirrored = mirrored
         onMomentEnd = then
         val token = playToken
-        if (motion.allows(moment) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val res = NomiArt.animation(moment)
+        val res = NomiArt.animation(moment)
+        if (res != null && motion.allows(moment) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // Decoding reads the file, so it happens off the main thread to keep touches smooth.
             decoder.execute {
                 val drawable = runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(resources, res)) }.getOrNull()
@@ -158,6 +239,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
                 }
             })
             current = drawable
+            face.scaleX = if (momentMirrored) -1f else 1f
             face.setImageDrawable(drawable)
             drawable.start()
         } else {
@@ -166,6 +248,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     }
 
     private fun playStill(moment: Moment) {
+        face.scaleX = if (momentMirrored) -1f else 1f
         face.setImageResource(NomiArt.still(moment))
         postDelayed(finishRunnable, 1_200)
     }
@@ -174,6 +257,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     fun hold(@DrawableRes res: Int) {
         stopAnimation()
         playing = true
+        face.scaleX = 1f
         face.setImageResource(res)
     }
 
@@ -222,7 +306,8 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     }
 
     private fun showStill(@DrawableRes res: Int) {
-        face.setImageResource(res)
+        face.scaleX = if (peekArt != null && restMirrored) -1f else 1f
+        face.setImageResource(peekArt ?: res)
     }
 
     private fun stopAnimation() {
@@ -246,5 +331,32 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     private companion object {
         /** One small background thread for decoding animations, shared by every bubble. */
         val decoder: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor()
+    }
+}
+
+/** A soft, blurred oval: dark in the middle, fading to nothing at the edge. */
+private class ShadowView(context: Context) : View(context) {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        // A round gradient, squashed into an oval when drawn.
+        paint.shader = android.graphics.RadialGradient(
+            w / 2f, w / 2f, w / 2f,
+            intArrayOf(0x552B1A0E, 0x332B1A0E, 0x002B1A0E),
+            floatArrayOf(0f, 0.55f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        if (width == 0 || height == 0) return
+        canvas.save()
+        canvas.scale(1f, height.toFloat() / width)
+        canvas.drawCircle(width / 2f, width / 2f, width / 2f, paint)
+        canvas.restore()
     }
 }

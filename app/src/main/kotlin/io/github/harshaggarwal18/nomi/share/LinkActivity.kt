@@ -5,7 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import io.github.harshaggarwal18.nomi.core.ShareCodec
 import io.github.harshaggarwal18.nomi.graph
-import io.github.harshaggarwal18.nomi.main.MainActivity
+import io.github.harshaggarwal18.nomi.main.HomeActivity
 import io.github.harshaggarwal18.nomi.panel.PanelActivity
 
 /**
@@ -32,7 +32,7 @@ class LinkActivity : Activity() {
                 val payload = intent.dataString?.let(ShareCodec::find)
                 startActivity(
                     if (payload != null) PanelActivity.incomingIntent(this, payload)
-                    else Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    else Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
             Intent.ACTION_SEND -> {

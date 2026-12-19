@@ -35,6 +35,19 @@ class FlavourGuesserTest {
         assertNull(guess("   "))
     }
 
+    @Test fun `health, work and gift have their own pictures now`() {
+        assertEquals(Flavour.HEALTH, guess("Dentist appointment on Thursday"))
+        assertEquals(Flavour.HEALTH, guess("Take the fever medicine after lunch"))
+        assertEquals(Flavour.WORK, guess("Prepare slides for the internship interview"))
+        assertEquals(Flavour.GIFT, guess("Birthday gift for Riya"))
+    }
+
+    @Test fun `a book to read is study, not travel`() {
+        // v0.3 read "book" as booking a ticket.
+        assertEquals(Flavour.STUDY, guess("Ask the librarian if the OS book is back"))
+        assertEquals(Flavour.TRAVEL, guess("Book a train ticket home"))
+    }
+
     @Test fun `a weak word alone still counts`() {
         assertEquals(Flavour.CALL, guess("reply to Riya"))
     }

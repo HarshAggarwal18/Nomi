@@ -39,14 +39,51 @@
         tools:targetApi="36">
 
         <activity
+            android:name=".main.HomeActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!--
+          The home-screen icons: one per look, only one enabled at a time (Settings › Your buddy ›
+          App icon). The Classic one keeps the old name ".main.MainActivity", so an icon already on
+          someone's home screen keeps working after they update.
+        -->
+        <activity-alias
             android:name=".main.MainActivity"
+            android:targetActivity=".main.HomeActivity"
+            android:enabled="true"
             android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".main.LauncherNomi"
+            android:targetActivity=".main.HomeActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_nomi"
+            android:roundIcon="@mipmap/ic_launcher_nomi">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".main.LauncherPoni"
+            android:targetActivity=".main.HomeActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_poni"
+            android:roundIcon="@mipmap/ic_launcher_poni">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!--
           The one entry point for other apps: Nomi share links (opened from a chat, or by

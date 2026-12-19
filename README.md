@@ -1,6 +1,8 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable-nodpi/nomi_face_happy.webp" width="120" alt="Nomi, a small cloud with a happy face" />
+<img src="app/src/main/res/drawable-nodpi/nomi_face_happy.webp" width="110" alt="Classic, a small cream cloud with a happy face" />
+<img src="app/src/main/res/drawable-nodpi/boy_face_happy.webp" width="110" alt="Nomi, a cream cloud wearing a blue cap" />
+<img src="app/src/main/res/drawable-nodpi/poni_face_happy.webp" width="110" alt="Poni, a pink cloud with a white bow" />
 
 # Nomi
 
@@ -25,6 +27,11 @@ Tap Nomi to see everything you told it. Shake it for a quick note, or hold it an
     <td align="center"><img src="app/src/test/screenshots/18_money.png" width="240" alt="Money: totals and people" /><br/><b>Money: who owes whom</b></td>
     <td align="center"><img src="app/src/test/screenshots/23_fit_to_thumb.png" width="240" alt="Sliders to fit the panel to your thumb" /><br/><b>Fit it to your thumb</b></td>
   </tr>
+  <tr>
+    <td align="center"><img src="app/src/test/screenshots/28_poni_panel.png" width="240" alt="The list with Poni on top, in pink" /><br/><b>Poni: the whole app turns pink</b></td>
+    <td align="center"><img src="app/src/test/screenshots/29_nomi_panel.png" width="240" alt="The list with Nomi in his blue cap" /><br/><b>Nomi, with his own faces</b></td>
+    <td align="center"><img src="app/src/test/screenshots/31_home_your_buddy_poni.png" width="240" alt="Settings: buddy, outfit, app icon, round background and shadow" /><br/><b>Buddy, outfit, icon, shadow</b></td>
+  </tr>
 </table>
 
 > These pictures are drawn from the real app code by the screenshot tests, so they always match what the code does.
@@ -40,7 +47,8 @@ Most note apps make you leave what you're doing: unlock, find the app, wait, typ
 - **Money: who owes whom.** Note what you lent and borrowed, with a date and a note. Nomi sums what you'll get and what you owe, person by person, and can lock it behind your fingerprint.
 - **Share with a friend.** Pick thoughts and send a link. Their Nomi shows them first and adds only the ones they keep.
 - **Private thoughts.** Tap the lock while typing. The thought shows as a locked row (you can see something is there, not what) until you unlock with your fingerprint, face or screen lock.
-- **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone. A backup file in a folder you choose survives uninstalling, and updates install over each other.
+- **Pick your buddy.** Classic, Nomi or Poni, each with its own faces and animations, plus outfits (12 for Nomi, 8 for Poni). Poni turns the whole app pink, and the app icon can follow your buddy. Shadow and round background for the floating buddy are your choice.
+- **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone. A backup in Google Drive (or a folder you choose) survives uninstalling and reaches a new phone, and updates install over each other.
 - **Nomi's face tells you how you're doing** without opening anything: happy, worried when something is overdue, full when you've cleared the day.
 - **Two views of the same list.** *Simple* shows just your words, in full. *Detailed* groups them into Overdue, Today and Later. Pinch to switch.
 - **Light on battery.** See below.
@@ -96,7 +104,7 @@ Nomi is early and not on the Play Store yet.
 
 **Updating:** from 0.3.0 on, a new release installs over the old one and keeps everything. Coming from 0.1 or 0.2, uninstall first (those were signed with temporary keys); that removes what you saved there.
 
-**Keep a backup:** Settings › Never lose a thought › *Keep a backup file*. After reinstalling, tap *I have a Nomi backup file* on the welcome screen.
+**Keep a backup:** Settings › Never lose a thought › *Back up to Google Drive* (pick Drive on the Save screen), or a folder on the phone. After reinstalling, or on a new phone, tap *I have a Nomi backup file* on the welcome screen.
 
 **Share links:** to open friends' links straight in Nomi, allow it once in Android settings › Apps › Nomi › Open by default › add `harshaggarwal18.github.io`. Otherwise the link's page has an *Open in Nomi* button.
 
@@ -143,7 +151,9 @@ GitHub Actions runs the tests, Android lint and the APK build on every push.
 | Private thoughts | `panel/PrivateLock.kt` | AndroidX Biometric: fingerprint, face or the screen lock |
 | Talking | `panel/Voice.kt` | Android's `SpeechRecognizer`; the words are parsed in `core/SpokenThought.kt` |
 | Storage | `app/.../data/` | Room (SQLite) for thoughts and money, SharedPreferences for settings and the draft |
-| Backup file | `data/Backup.kt` | One JSON file in a folder you pick, through Android's Storage Access Framework |
+| Backup file | `data/Backup.kt` | One JSON file in Google Drive or a folder you pick, through Android's Storage Access Framework. The Drive app uploads it; Nomi has no internet permission |
+| Buddies and colours | `ui/NomiArt.kt`, `ui/Theme.kt` | Classic, Nomi and Poni picture sets with outfits; Poni's pink palette. Settings reach them before any screen redraws |
+| App icon | `main/LauncherIcons.kt`, manifest | One launcher `activity-alias` per icon, switched with `PackageManager` |
 | Money | `core/Money.kt`, `panel/MoneyPanel.kt` | Amounts in whole paise/cents, never floating point |
 | Share links | `core/ShareCodec.kt`, `share/LinkActivity.kt`, `docs/add/` | JSON, raw-deflated, URL-safe Base64 after the `#` |
 | Reminders | `app/.../reminders/` | `AlarmManager` plus a notification with Done and Snooze |
@@ -156,6 +166,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [x] v0.1: bubble, tap for list, shake to add, Simple and Detailed views, reminders, drafts, undo
 - [x] v0.2: one-hand panel from the bottom, swipe rows, private thoughts with fingerprint, hold to talk
 - [x] v0.3: big Nomi on top, fit to thumb, dock and peek, drag to eat or put off, share links, Money, backup file, one permanent signing key
+- [x] v0.4: Classic, Nomi and Poni with outfits and animations, Poni's pink theme, app icon choice, shadow and round background, Google Drive backup
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos
@@ -173,7 +184,7 @@ Nomi stores everything in the app's private storage on your phone. The app has n
 
 **Money** is stored like your thoughts, in Nomi's private storage. The lock hides it (and its totals on the home screen) until you unlock; like private thoughts, it is hidden, not encrypted.
 
-**The backup file** is plain JSON in the folder you choose, so anything with access to that folder (for example a cloud drive) can read it. Private thoughts are left out unless you switch on "Include private thoughts". Money is always included.
+**The backup file** is plain JSON, in Google Drive or the folder you choose, so anything with access to it can read it. With Google Drive, the Drive app uploads it to your Google account; Nomi itself never connects to the internet. Private thoughts are included unless you switch off "Include private thoughts". Money is always included.
 
 **Share links** put the shared thoughts inside the link, after the `#`. Browsers never send that part to a server, so the GitHub Pages site that shows the list never receives them. Anyone who has the link can read what's in it, so share it like you would the text itself. Private thoughts can't be shared.
 
@@ -182,3 +193,5 @@ Nomi stores everything in the app's private storage on your phone. The app has n
 ## License
 
 Code: [MIT](LICENSE). Fonts: Nunito and DM Sans under the [SIL Open Font License](app/src/main/assets/licenses).
+
+Character art (Classic, Nomi and Poni: the pictures in `app/src/main/res/drawable-nodpi` and animations in `app/src/main/res/raw`) is by the project author and is not covered by the MIT licence. Please ask before using it outside Nomi.

@@ -100,7 +100,7 @@ fun ItemPanel(env: PanelEnv, id: Long, dragHandle: Modifier, onBack: () -> Unit,
                             )
                         }
                         if (t.isPrivate) Pill("Private", Nomi.TodayBg, Nomi.TodayInk)
-                        if (t.isDone) Pill("Done", Color(0xFFD9F0E2), Nomi.Success)
+                        if (t.isDone) Pill("Done", Nomi.SuccessBg, Nomi.Success)
                     }
                 }
             }

@@ -1,6 +1,12 @@
 package io.github.harshaggarwal18.nomi.main
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,11 +40,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.harshaggarwal18.nomi.core.Motion
+import io.github.harshaggarwal18.nomi.data.AppIcon
+import io.github.harshaggarwal18.nomi.data.Avatar
 import io.github.harshaggarwal18.nomi.data.BubbleSize
 import io.github.harshaggarwal18.nomi.data.Hand
 import io.github.harshaggarwal18.nomi.data.ListView
@@ -81,9 +91,9 @@ fun Home(access: Access, actions: AccessActions) {
         // Hello card
         Card(color = Nomi.Sky) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                NomiPicture(if (floating) NomiArt.faceHappy else NomiArt.faceSleepy, 84.dp)
+                NomiPicture(if (floating) NomiArt.portrait else NomiArt.faceSleepy, 84.dp)
                 Column(Modifier.weight(1f)) {
-                    Text("Nomi", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+                    Text(NomiArt.name, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
                     Text(
                         when {
                             !access.overlay -> "Can't float yet: needs one permission."
@@ -118,23 +128,63 @@ fun Home(access: Access, actions: AccessActions) {
             }
         }
 
+        SectionLabel("Your buddy")
+        Card {
+            BuddyPicker(settings.avatar) { a ->
+                // Each buddy has its own outfits, so a new buddy starts without one.
+                graph.settings.update { if (it.avatar == a) it else it.copy(avatar = a, outfit = 0) }
+            }
+            val outfits = NomiArt.set(settings.avatar).outfits
+            if (outfits.isNotEmpty()) {
+                Setting("Outfit", NomiArt.outfit?.name ?: "No outfit. Pick one to dress ${NomiArt.name} up.") {
+                    OutfitPicker(settings.avatar, settings.outfit) { n -> graph.settings.update { it.copy(outfit = n) } }
+                }
+            }
+            Setting(
+                "App icon",
+                when (settings.appIcon) {
+                    AppIcon.MATCH -> "Follows your buddy. Changes when you leave the app; some home screens take a moment, or move the icon."
+                    else -> "Changes when you leave the app. Some home screens take a moment, or move the icon."
+                },
+            ) {
+                Segmented(
+                    options = AppIcon.entries,
+                    selected = settings.appIcon,
+                    label = { if (it == AppIcon.MATCH) "Match" else it.title },
+                    onSelect = { v -> graph.settings.update { it.copy(appIcon = v) } },
+                )
+            }
+            ToggleRow(
+                title = "Round background",
+                body = "A circle behind ${NomiArt.name} on screen, like its app icon.",
+                checked = settings.bubbleBackdrop,
+                onChange = { on -> graph.settings.update { it.copy(bubbleBackdrop = on) } },
+            )
+            ToggleRow(
+                title = "Shadow under ${NomiArt.name}",
+                body = "A soft shadow, so it looks like it floats above your apps.",
+                checked = settings.bubbleShadow,
+                onChange = { on -> graph.settings.update { it.copy(bubbleShadow = on) } },
+            )
+        }
+
         SectionLabel("How to use")
         Card {
             // One line each. The full story lives on the screens themselves.
-            Gesture("Tap Nomi", if (settings.tapAction == TapAction.LIST) "Your list" else "Start typing")
-            Gesture("Shake Nomi", "Quick note")
-            Gesture("Hold Nomi, talk, let go", "Saved as a task")
-            Gesture("Push Nomi into the edge", "It peeks; tap to bring it back")
+            Gesture("Tap ${NomiArt.name}", if (settings.tapAction == TapAction.LIST) "Your list" else "Start typing")
+            Gesture("Shake ${NomiArt.name}", "Quick note")
+            Gesture("Hold ${NomiArt.name}, talk, let go", "Saved as a task")
+            Gesture("Push ${NomiArt.name} into the edge", "It peeks; tap to bring it back")
             Gesture("Swipe a task", "Right: done \u00B7 Left: delete")
-            Gesture("Hold a task, drag up into Nomi", "Done (Nomi eats it)")
+            Gesture("Hold a task, drag up into ${NomiArt.name}", "Done (${NomiArt.name} eats it)")
             Gesture("Hold a task, drag down", "Put it off: tonight, tomorrow\u2026")
             Gesture("Hold a task, let go", "Pick some and share")
             Gesture("Pinch the list", "Simple \u2194 Detailed")
-            Gesture("Hold the big Nomi", "Fit the panel to your thumb")
+            Gesture("Hold the big ${NomiArt.name}", "Fit the panel to your thumb")
             Gesture("Lock beside the typing box", "Private (fingerprint)")
             Gesture("Money button, bottom of the list", "Who owes whom")
             Gesture("Share text from any app", "Lands in a Nomi note")
-            Gesture("Drag Nomi to \u2715", "Hide it")
+            Gesture("Drag ${NomiArt.name} to \u2715", "Hide it")
         }
 
         SectionLabel("Money")
@@ -206,7 +256,7 @@ fun Home(access: Access, actions: AccessActions) {
             )
         }
 
-        SectionLabel("Nomi on screen")
+        SectionLabel("${NomiArt.name} on screen")
         Card {
             Setting("Size") {
                 Segmented(
@@ -254,7 +304,7 @@ fun Home(access: Access, actions: AccessActions) {
                 "Unfinished words are kept as a draft until you save them. Deleted thoughts wait here for 30 days.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            BackupBlock(settings.backupFolder, settings.backupPrivate, backup, actions)
+            BackupBlock(settings.backupFolder, settings.backupFile, settings.backupPrivate, backup, actions)
             LinkRow(
                 text = if (deleted.isEmpty()) "Recently deleted: empty" else "Recently deleted (${deleted.size})",
                 enabled = deleted.isNotEmpty(),
@@ -304,6 +354,57 @@ fun Home(access: Access, actions: AccessActions) {
             },
             containerColor = Nomi.White,
         )
+    }
+}
+
+/** Classic, Nomi or Poni: three cards side by side, each showing its smiling face. */
+@Composable
+internal fun BuddyPicker(selected: Avatar, onSelect: (Avatar) -> Unit) {
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Avatar.entries.forEach { avatar ->
+            val on = avatar == selected
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (on) Nomi.Sky else Nomi.Mist)
+                    .border(if (on) 2.5.dp else 1.dp, if (on) Nomi.Cocoa else Nomi.Line, RoundedCornerShape(18.dp))
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(avatar) }
+                    .padding(vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                NomiPicture(NomiArt.set(avatar).happy, 60.dp)
+                Text(avatar.title, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Black else FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** "No outfit" first, then every outfit this avatar has, in a row you can scroll sideways. */
+@Composable
+private fun OutfitPicker(avatar: Avatar, selected: Int, onSelect: (Int) -> Unit) {
+    val set = NomiArt.set(avatar)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        (0..set.outfits.size).forEach { n ->
+            val on = n == selected
+            val name = set.outfits.getOrNull(n - 1)?.name ?: "No outfit"
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (on) Nomi.Sky else Nomi.Mist)
+                    .border(if (on) 2.5.dp else 1.dp, if (on) Nomi.Cocoa else Nomi.Line, RoundedCornerShape(16.dp))
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(n) }
+                    .semantics { contentDescription = name },
+                contentAlignment = Alignment.Center,
+            ) {
+                NomiPicture(set.outfits.getOrNull(n - 1)?.picture ?: set.happy, 54.dp)
+            }
+        }
     }
 }
 
@@ -387,17 +488,22 @@ private fun Sum(label: String, value: String, color: androidx.compose.ui.graphic
  * such a folder when Nomi is uninstalled, so reinstalling and restoring brings everything back.
  */
 @Composable
-private fun BackupBlock(folder: String?, includePrivate: Boolean, status: io.github.harshaggarwal18.nomi.data.BackupStatus, actions: AccessActions) {
+private fun BackupBlock(folder: String?, file: String?, includePrivate: Boolean, status: io.github.harshaggarwal18.nomi.data.BackupStatus, actions: AccessActions) {
     val graph = LocalContext.current.graph
     val scope = rememberCoroutineScope()
-    if (folder == null) {
+    if (folder == null && file == null) {
         Text(
-            "Uninstalling Nomi wipes its storage. Keep a backup file in a folder you choose and it survives; restore it after reinstalling.",
+            "Uninstalling Nomi wipes its storage. Keep a backup in Google Drive and it survives, even on a new phone signed in to the same Google account. Restore it after installing.",
             style = MaterialTheme.typography.bodySmall,
         )
-        ClayButton("Keep a backup file", onClick = actions.chooseBackupFolder)
+        ClayButton("Back up to Google Drive", onClick = actions.chooseBackupFile)
+        Text(
+            "On the Save screen, open the menu (\u2630) and pick Drive, then Save. Nomi never signs in: the Drive app uploads the file.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        LinkRow("Or keep it in a folder on this phone", onClick = actions.chooseBackupFolder)
     } else {
-        val name = remember(folder) { graph.backup.folderName(folder) } ?: "your folder"
+        val name = if (file != null) remember(file) { graph.backup.fileName(file) } else remember(folder) { graph.backup.folderName(folder!!) } ?: "your folder"
         val line = when {
             status.problem != null -> status.problem
             status.lastAt != null -> "Backing up to $name \u00B7 saved ${android.text.format.DateUtils.getRelativeTimeSpanString(status.lastAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)}"
@@ -406,7 +512,7 @@ private fun BackupBlock(folder: String?, includePrivate: Boolean, status: io.git
         Text(line, style = MaterialTheme.typography.bodySmall, color = if (status.problem != null) Nomi.Overdue else Nomi.CocoaBody)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallAction("Back up now", primary = true) { scope.launch { graph.backup.writeNow(force = true) } }
-            SmallAction("Change folder", primary = false, onClick = actions.chooseBackupFolder)
+            SmallAction(if (file != null) "Change" else "Change folder", primary = false, onClick = if (file != null) actions.chooseBackupFile else actions.chooseBackupFolder)
             SmallAction("Stop", primary = false, onClick = actions.stopBackup)
         }
         ToggleRow(

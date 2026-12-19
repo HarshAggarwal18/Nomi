@@ -35,9 +35,14 @@ data class BackupStatus(val lastAt: Long? = null, val problem: String? = null)
 data class RestoreResult(val thoughts: Int, val money: Int)
 
 /**
- * Keeps everything in a plain JSON file, "Nomi backup.json", in a folder the person picks
- * (Documents, a Downloads subfolder, a cloud drive's folder). Files there outlive the app, so
- * after uninstalling and installing again, "Restore from a backup file" brings it all back.
+ * Keeps everything in a plain JSON file, "Nomi backup.json", either in a folder the person picks
+ * (Documents, a Downloads subfolder) or as one file they create in Google Drive through the
+ * system's Save screen. Drive's app uploads it to their Google account, so it reaches a new phone
+ * too. Files there outlive the app, so after uninstalling and installing again, "Restore from a
+ * backup file" brings it all back.
+ *
+ * Nomi itself has no internet permission and never signs in to Google: the Drive app does the
+ * uploading, through Android's Storage Access Framework.
  *
  * Android's own backup is on too (see res/xml), but it runs about once a day, only while
  * charging on Wi-Fi, needs Google backup switched on, and only restores into an app signed
@@ -62,9 +67,9 @@ class Backup(
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun keepUpToDate(scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
-            settings.state.map { it.backupFolder to it.backupPrivate }.distinctUntilChanged()
-                .flatMapLatest { (folder, _) ->
-                    if (folder == null) {
+            settings.state.map { (it.backupFile ?: it.backupFolder) to it.backupPrivate }.distinctUntilChanged()
+                .flatMapLatest { (where, _) ->
+                    if (where == null) {
                         emptyFlow()
                     } else {
                         combine(db.thoughts().observeLive(), db.thoughts().observeDeleted(), db.money().observe()) { a, b, c ->
@@ -118,18 +123,23 @@ class Backup(
         }.toString(1)
     }
 
-    /** Writes the file into the chosen folder now. False, with [BackupStatus.problem] set, when it could not. */
+    /** Writes the backup file now. False, with [BackupStatus.problem] set, when it could not. */
     suspend fun writeNow(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         writing.withLock {
             val s = settings.current
-            val folder = s.backupFolder ?: return@withLock false
-            val fingerprint = json(s.backupPrivate, savedAt = null).hashCode() * 31 + folder.hashCode()
+            val file = s.backupFile
+            val where = file ?: s.backupFolder ?: return@withLock false
+            val fingerprint = json(s.backupPrivate, savedAt = null).hashCode() * 31 + where.hashCode()
             if (!force && fingerprint == prefs.getInt("fingerprint", 0) && _status.value.problem == null && _status.value.lastAt != null) {
                 return@withLock true
             }
-            val ok = runCatching { write(fileIn(folder.toUri()), json(s.backupPrivate).toByteArray()) }.isSuccess
+            val ok = runCatching {
+                val target = if (file != null) file.toUri() else fileIn(where.toUri())
+                write(target, json(s.backupPrivate).toByteArray())
+            }.isSuccess
             val now = System.currentTimeMillis()
-            _status.value = if (ok) BackupStatus(now, null) else _status.value.copy(problem = "Can't reach the backup folder. Choose it again.")
+            val problem = if (file != null) "Can't reach the backup file. Choose it again." else "Can't reach the backup folder. Choose it again."
+            _status.value = if (ok) BackupStatus(now, null) else _status.value.copy(problem = problem)
             prefs.edit {
                 if (ok) {
                     putLong("lastAt", now)
@@ -146,6 +156,17 @@ class Backup(
     /** Saves a one-off copy to a file the person just created with the system's "Save" screen. */
     suspend fun saveCopy(uri: Uri): Boolean = withContext(Dispatchers.IO) {
         runCatching { write(uri, json(settings.current.backupPrivate).toByteArray()) }.isSuccess
+    }
+
+    /** Where a single backup file lives, for the settings screen: "Google Drive", or the file's name. */
+    fun fileName(file: String): String {
+        val uri = file.toUri()
+        if (uri.authority.orEmpty().startsWith(DRIVE_AUTHORITY)) return "Google Drive"
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: "your backup file"
     }
 
     /** The chosen folder's name, such as "Documents", for the settings screen. */
@@ -257,6 +278,8 @@ class Backup(
 
     companion object {
         const val FILE_NAME = "Nomi backup.json"
+        /** Google Drive's storage provider; its files are uploaded to the person's Google account. */
+        private const val DRIVE_AUTHORITY = "com.google.android.apps.docs"
         const val FORMAT = 1
         private const val MAX_FILE_BYTES = 20 * 1024 * 1024
     }

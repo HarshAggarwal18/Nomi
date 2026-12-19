@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.core.Amount
 import io.github.harshaggarwal18.nomi.core.Ledger
 import io.github.harshaggarwal18.nomi.core.MoneyEntry
@@ -104,7 +105,7 @@ object MoneyFormat {
     }
 }
 
-private val GotBg = Color(0xFFD9F0E2)
+private val GotBg = Nomi.SuccessBg
 
 /**
  * Money: who owes whom. People with what is still open, totals for what you'll get and what you
@@ -152,9 +153,8 @@ private fun MoneyLocked(env: PanelEnv, dragHandle: Modifier, onBack: () -> Unit)
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         ) {
-            Box(Modifier.size(64.dp).clip(CircleShape).background(Nomi.Mist), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Icon(Icons.Lock, contentDescription = null, tint = Nomi.Caramel, modifier = Modifier.size(30.dp))
-            }
+            // Nomi keeping a secret: a finger to its lips.
+            NomiPicture(NomiArt.faceShh, 88.dp)
             Text("Money is locked", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Text("Use your fingerprint, face or screen lock to see it.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             ClayButton("Unlock", onClick = { env.private.unlock {} })
@@ -234,7 +234,7 @@ private fun MoneyHome(env: PanelEnv, entries: List<MoneyEntry>, dragHandle: Modi
                 LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)) {
                     items(people, key = { Ledger.key(it.name) }) { p ->
                         PersonRow(p) { onNavigate(PanelScreen.MoneyPerson(p.name)) }
-                        HorizontalDivider(color = Color(0xFFEEF2F6))
+                        HorizontalDivider(color = Nomi.Line)
                     }
                 }
             }
@@ -324,7 +324,7 @@ private fun Avatar(name: String, size: Int = 42) {
 @Composable
 private fun MoneyBar(hand: Hand, onBack: () -> Unit, onClose: () -> Unit, main: @Composable RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().background(Nomi.White)) {
-        HorizontalDivider(color = Color(0xFFEEF2F6))
+        HorizontalDivider(color = Nomi.Line)
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -398,7 +398,7 @@ private fun MoneyPersonPanel(
                         color = if (gave) Nomi.Success else Nomi.Overdue,
                     )
                 }
-                HorizontalDivider(color = Color(0xFFEEF2F6))
+                HorizontalDivider(color = Nomi.Line)
             }
         }
         val settle = Ledger.settleUp(p)
@@ -417,7 +417,7 @@ private fun MoneyPersonPanel(
                             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                             scope.launch {
                                 val id = graph.money.add(p.name, amount, way, LocalDate.now(), "Settled up")
-                                onNotice(Notice("Settled with ${p.name}") { graph.money.delete(id) })
+                                onNotice(Notice("Settled with ${p.name}", cheer = Moment.COIN) { graph.money.delete(id) })
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 14.dp),

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.4.0 (2026-12-19)
+
+Pick your buddy, dress it up, and back up to Google Drive.
+
+**Your buddy**
+- Three buddies: **Classic** (the original cloud), **Nomi** (with his blue cap) and **Poni** (pink, with a bow). Pick one on the welcome screen or in Settings › Your buddy.
+- Nomi and Poni each have 15 faces, 14 task pictures and 13 animations. New faces show where they fit: worried when something is overdue, listening while you talk, "shh" on locked Money and private reminders, puzzled at a link that won't open.
+- **Outfits.** Nomi has 12 (cape, beanie, pirate hat, astronaut helmet, a rubber duck…), Poni has 8 (heart sunglasses, flower crown, bunny ears, angel halo…). Or none.
+- **Poni's colours.** Choosing Poni turns the whole app pink, taken from her icon and body colours. Text stays dark enough to read easily.
+- **App icon.** Match your buddy, or pick Classic, Nomi or Poni yourself. The icon changes once you leave the app; some home screens take a moment, or move it.
+- **Floating look.** Two new switches: a soft **shadow** under the floating buddy, and a **round background** behind it, like its app icon.
+- Three new task kinds with their own pictures: **Health** (doctor, medicine…), **Work** (meeting, deadline, interview…) and **Gift** (birthday, present…). "Ask the librarian if the OS book is back" is now Study, not Travel.
+
+**Moments** (with "How Nomi moves" set to Lively)
+- The bubble pops in when it appears, slides into the screen edge when you dock it and back out when you tap it.
+- The big Nomi on the panel flips a coin when you settle up, sends a paper plane when you share, and eats a task you drop on it.
+- The welcome screen waves hello. On Calm and Still, each of these is a still picture instead, as before.
+
+**Back up to Google Drive**
+- Settings › Never lose a thought › **Back up to Google Drive**. On the Save screen, pick Drive. Nomi keeps that one file up to date, and the Drive app uploads it to your Google account, so it also reaches a new phone. Restore it from the welcome screen or settings.
+- Nomi still has no internet permission and never signs in to Google: the Drive app does the uploading. A folder on the phone still works too.
+
+**Fixes**
+- A database test failed now and then because it shared a file with the app; it now has its own.
+
+**Known limits**
+- Not yet tested on a real phone: the new bubble look (shadow, round background, peeking face), the icon switch and the Drive backup were checked only by automated tests and screenshots.
+- The app is about 7 MB bigger, for the new pictures and animations.
+
 ## 0.3.0 (2026-12-19)
 
 Big phones, Money, sharing, and updates that keep your data.

@@ -9,7 +9,15 @@ enum class Group { OVERDUE, TODAY, LATER, ANYTIME, NOTES, DONE }
 enum class RestingFace { HAPPY, WORRIED, FULL, SLEEPY }
 
 /** A short animation that plays once and then returns to the resting face. */
-enum class Moment { HUNGRY, EATING, EXCITED, FULL, SAD }
+enum class Moment {
+    HUNGRY, EATING, EXCITED, FULL, SAD,
+    /** Pushed into the edge, and back out. */
+    PEEK_IN, PEEK_OUT,
+    /** Hello on the first screen, popping onto the screen, dozing off. */
+    WAVE, POP_IN, SLEEP,
+    /** Shared a link, settled up in Money, saved a thought. */
+    SEND, COIN, SAVED,
+}
 
 /** How much Nomi animates. Battery saver and "remove animations" force [STILL]. */
 enum class Motion { LIVELY, CALM, STILL;

@@ -17,6 +17,12 @@ enum class Hand { RIGHT, LEFT }
 enum class TapAction { LIST, TYPE }
 enum class BubbleSize(val dp: Int) { S(56), M(64), L(72) }
 
+/** Who floats on screen. Classic is the original cloud; Nomi and Poni come with outfits. */
+enum class Avatar(val title: String) { CLASSIC("Classic"), NOMI("Nomi"), PONI("Poni") }
+
+/** The launcher icon. [MATCH] follows the chosen avatar. */
+enum class AppIcon(val title: String) { MATCH("Match my avatar"), CLASSIC("Classic"), NOMI("Nomi"), PONI("Poni") }
+
 data class NomiSettings(
     val onboarded: Boolean = false,
     val bubbleOn: Boolean = false,
@@ -36,7 +42,24 @@ data class NomiSettings(
     val backupFolder: String? = null,
     /** Whether private thoughts go into the backup file. The file is not encrypted. */
     val backupPrivate: Boolean = true,
+    /** One backup file the person created, for example in Google Drive, kept up to date. */
+    val backupFile: String? = null,
+    val avatar: Avatar = Avatar.CLASSIC,
+    /** The outfit for [avatar]: 0 is none. */
+    val outfit: Int = 0,
+    val appIcon: AppIcon = AppIcon.MATCH,
+    /** A soft shadow under the floating Nomi. */
+    val bubbleShadow: Boolean = true,
+    /** A round, icon-style background behind the floating buddy. */
+    val bubbleBackdrop: Boolean = false,
 ) {
+    /** The icon the launcher should show. */
+    val launcherIcon: AppIcon get() = if (appIcon != AppIcon.MATCH) appIcon else when (avatar) {
+        Avatar.CLASSIC -> AppIcon.CLASSIC
+        Avatar.NOMI -> AppIcon.NOMI
+        Avatar.PONI -> AppIcon.PONI
+    }
+
     companion object {
         const val PANEL_HEIGHT_MIN = 0.5f
         const val PANEL_HEIGHT_MAX = 0.9f
@@ -52,7 +75,23 @@ class SettingsStore(context: Context) {
     val state: StateFlow<NomiSettings> = _state.asStateFlow()
 
     // Kept as a field: SharedPreferences holds listeners weakly.
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> _state.value = read() }
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> publish(read()) }
+
+    private val watchers = mutableListOf<(NomiSettings) -> Unit>()
+
+    /**
+     * Runs [block] now and on every change, before anyone collecting [state] hears of it.
+     * The avatar and colours use this, so a screen never redraws with the old ones.
+     */
+    fun watch(block: (NomiSettings) -> Unit) {
+        watchers += block
+        block(current)
+    }
+
+    private fun publish(next: NomiSettings) {
+        watchers.forEach { it(next) }
+        _state.value = next
+    }
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -76,8 +115,14 @@ class SettingsStore(context: Context) {
             putBoolean("moneyLocked", next.moneyLocked)
             putString("backupFolder", next.backupFolder)
             putBoolean("backupPrivate", next.backupPrivate)
+            putString("backupFile", next.backupFile)
+            putString("avatar", next.avatar.name)
+            putInt("outfit", next.outfit.coerceAtLeast(0))
+            putString("appIcon", next.appIcon.name)
+            putBoolean("bubbleShadow", next.bubbleShadow)
+            putBoolean("bubbleBackdrop", next.bubbleBackdrop)
         }
-        _state.value = next
+        publish(next)
     }
 
     /** Where the bubble was left, in screen pixels. -1 means "not placed yet". */
@@ -112,6 +157,12 @@ class SettingsStore(context: Context) {
         moneyLocked = prefs.getBoolean("moneyLocked", false),
         backupFolder = prefs.getString("backupFolder", null),
         backupPrivate = prefs.getBoolean("backupPrivate", true),
+        backupFile = prefs.getString("backupFile", null),
+        avatar = enumOr(prefs.getString("avatar", null), Avatar.CLASSIC),
+        outfit = prefs.getInt("outfit", 0).coerceAtLeast(0),
+        appIcon = enumOr(prefs.getString("appIcon", null), AppIcon.MATCH),
+        bubbleShadow = prefs.getBoolean("bubbleShadow", true),
+        bubbleBackdrop = prefs.getBoolean("bubbleBackdrop", false),
     )
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, fallback: T): T =

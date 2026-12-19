@@ -130,8 +130,9 @@ abstract class NomiDatabase : RoomDatabase() {
     abstract fun money(): MoneyDao
 
     companion object {
-        fun create(context: Context): NomiDatabase =
-            Room.databaseBuilder(context, NomiDatabase::class.java, "nomi.db").build()
+        /** [name] is only changed by tests, so they never touch the database the app itself has open. */
+        fun create(context: Context, name: String = "nomi.db"): NomiDatabase =
+            Room.databaseBuilder(context, NomiDatabase::class.java, name).build()
     }
 }
 

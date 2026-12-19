@@ -173,7 +173,7 @@ private fun Listening(voice: Voice, onStop: () -> Unit, onCancel: () -> Unit) {
                 .clip(CircleShape)
                 .background(if (ready) Nomi.Sky else Nomi.Mist)
         )
-        NomiPicture(if (ready) NomiArt.faceExcited else NomiArt.faceThinking, 96.dp, Modifier.scale(if (ready) pulse else 1f))
+        NomiPicture(if (ready) NomiArt.faceListening else NomiArt.faceThinking, 96.dp, Modifier.scale(if (ready) pulse else 1f))
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (ready) "Listening…" else "Getting ready…", style = MaterialTheme.typography.headlineSmall)

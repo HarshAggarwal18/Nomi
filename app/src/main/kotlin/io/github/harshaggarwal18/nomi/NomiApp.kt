@@ -11,6 +11,8 @@ import io.github.harshaggarwal18.nomi.data.SettingsStore
 import io.github.harshaggarwal18.nomi.data.ThoughtRepository
 import io.github.harshaggarwal18.nomi.reminders.Notifications
 import io.github.harshaggarwal18.nomi.reminders.ReminderScheduler
+import io.github.harshaggarwal18.nomi.ui.NomiArt
+import io.github.harshaggarwal18.nomi.ui.Palette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +31,11 @@ class NomiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         graph = AppGraph(this)
+        // The avatar, outfit and colours follow settings everywhere, from the first frame.
+        graph.settings.watch { s ->
+            NomiArt.use(s.avatar, s.outfit)
+            Palette.use(s.avatar)
+        }
         Notifications.createChannels(this)
         graph.scope.launch(Dispatchers.IO) { graph.repo.purgeOld() }
         graph.backup.keepUpToDate(graph.scope)

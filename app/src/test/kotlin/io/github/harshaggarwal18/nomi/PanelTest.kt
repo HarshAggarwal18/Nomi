@@ -35,7 +35,10 @@ import io.github.harshaggarwal18.nomi.core.Kind
 import io.github.harshaggarwal18.nomi.core.MoneyWay
 import io.github.harshaggarwal18.nomi.core.ShareCodec
 import io.github.harshaggarwal18.nomi.core.SharedThought
+import io.github.harshaggarwal18.nomi.data.AppIcon
+import io.github.harshaggarwal18.nomi.data.Avatar
 import io.github.harshaggarwal18.nomi.data.ListView
+import io.github.harshaggarwal18.nomi.main.LauncherIcons
 import io.github.harshaggarwal18.nomi.main.Access
 import io.github.harshaggarwal18.nomi.main.AccessActions
 import io.github.harshaggarwal18.nomi.main.Home
@@ -43,7 +46,9 @@ import io.github.harshaggarwal18.nomi.panel.PanelRoot
 import io.github.harshaggarwal18.nomi.panel.PanelScreen
 import io.github.harshaggarwal18.nomi.panel.PrivateAccess
 import io.github.harshaggarwal18.nomi.panel.Voice
+import io.github.harshaggarwal18.nomi.ui.NomiArt
 import io.github.harshaggarwal18.nomi.ui.NomiTheme
+import io.github.harshaggarwal18.nomi.ui.Palette
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -104,7 +109,7 @@ class PanelTest {
 
     @After
     fun tearDown() {
-        graph.settings.update { it.copy(backupFolder = null, moneyLocked = false) }
+        graph.settings.update { it.copy(backupFolder = null, backupFile = null, moneyLocked = false, avatar = Avatar.CLASSIC, outfit = 0, bubbleBackdrop = false) }
     }
 
     @Test
@@ -231,8 +236,93 @@ class PanelTest {
         }
         compose.onNodeWithText("How to use").performScrollTo()
         compose.onRoot().captureRoboImage("src/test/screenshots/26_home_how_to_use.png")
-        compose.onNodeWithText("Keep a backup file").performScrollTo()
+        compose.onNodeWithText("Back up to Google Drive").performScrollTo()
         compose.onRoot().captureRoboImage("src/test/screenshots/27_home_backup.png")
+    }
+
+    /** Poni: her pictures on the list and the big cloud, and the whole sheet in her pinks. */
+    @Test
+    fun poniPanel() {
+        graph.settings.update { it.copy(avatar = Avatar.PONI, outfit = 5) }
+        panel("28_poni_panel", PanelScreen.List())
+    }
+
+    @Test
+    fun nomiPanel() {
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 4) }
+        panel("29_nomi_panel", PanelScreen.List())
+    }
+
+    @Test
+    fun poniMoney() {
+        graph.settings.update { it.copy(avatar = Avatar.PONI) }
+        panel("30_poni_money", PanelScreen.Money, private = unlocked)
+    }
+
+    @Test
+    fun homeYourBuddy() {
+        graph.settings.update { it.copy(avatar = Avatar.PONI, outfit = 3, bubbleBackdrop = true) }
+        compose.setContent {
+            NomiTheme { Home(Access(overlay = true, notifications = true, exactAlarms = true, batteryFree = true), AccessActions({}, {}, {}, {}, {}, {}, {}, {}, {})) }
+        }
+        compose.onNodeWithText("Shadow under Poni").performScrollTo()
+        compose.onRoot().captureRoboImage("src/test/screenshots/31_home_your_buddy_poni.png")
+    }
+
+    /** Changing the buddy reaches the pictures and colours before any screen hears of it. */
+    @Test
+    fun buddyChangesArtAndColours() {
+        graph.settings.update { it.copy(avatar = Avatar.PONI, outfit = 2) }
+        assertEquals(Avatar.PONI, NomiArt.avatar)
+        assertEquals("Poni", NomiArt.name)
+        assertTrue(Palette.current === Palette.pink)
+        assertEquals(NomiArt.poni.outfits[1].picture, NomiArt.portrait)
+
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 0) }
+        assertTrue(Palette.current === Palette.sky)
+        assertEquals(NomiArt.nomi.happy, NomiArt.portrait)
+        // An outfit number the buddy doesn't have means no outfit, not a crash.
+        graph.settings.update { it.copy(avatar = Avatar.PONI, outfit = 12) }
+        assertEquals(NomiArt.poni.happy, NomiArt.portrait)
+    }
+
+    /** Every buddy has a picture for every flavour and a still for every moment. */
+    @Test
+    fun everyBuddyHasEveryPicture() {
+        for (set in listOf(NomiArt.classic, NomiArt.nomi, NomiArt.poni)) {
+            Flavour.entries.forEach { assertTrue("${it.name} missing", set.flavours.containsKey(it)) }
+        }
+        listOf(NomiArt.nomi, NomiArt.poni).forEach { set ->
+            io.github.harshaggarwal18.nomi.core.Moment.entries.forEach { assertTrue("${it.name} missing", set.animations.containsKey(it)) }
+        }
+    }
+
+    /** One home-screen icon at a time: the chosen one is switched on before the others go off. */
+    @Test
+    fun appIconSwitchesLauncherAlias() {
+        val pm = app.packageManager
+        fun state(name: String) = pm.getComponentEnabledSetting(android.content.ComponentName(app, "io.github.harshaggarwal18.nomi.main.$name"))
+        LauncherIcons.apply(app, AppIcon.PONI)
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, state("LauncherPoni"))
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, state("MainActivity"))
+        LauncherIcons.apply(app, AppIcon.CLASSIC)
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, state("MainActivity"))
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, state("LauncherPoni"))
+        assertEquals(AppIcon.NOMI, graph.settings.current.copy(avatar = Avatar.NOMI, appIcon = AppIcon.MATCH).launcherIcon)
+    }
+
+    /** "Back up to Google Drive" keeps one file up to date; here, a plain file stands in for Drive's. */
+    @Test
+    fun backupKeepsOneFileUpToDate(): Unit = runBlocking {
+        val file = File(app.cacheDir, "drive-stand-in.json")
+        file.writeText("old")
+        graph.settings.update { it.copy(backupFile = Uri.fromFile(file).toString(), backupFolder = null) }
+        assertTrue(graph.backup.writeNow(force = true))
+        val written = file.readText()
+        assertTrue(written.contains("Submit DBMS assignment"))
+        assertFalse(written.contains("old"))
+        // Settings name Drive's files by place, not by their long document id.
+        assertEquals("Google Drive", graph.backup.fileName("content://com.google.android.apps.docs.storage/document/acc%3D1%3Bdoc%3Dencoded%3Dabc"))
     }
 
     /** A reinstall wipes the database; the backup file brings every thought and money entry back. */

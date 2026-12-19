@@ -4,6 +4,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -11,30 +15,92 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.harshaggarwal18.nomi.R
+import io.github.harshaggarwal18.nomi.data.Avatar
 
-/** Colours from the design canvas: sky, cocoa ink and one star-yellow for the main action. */
+/** The colours that change with the avatar. Everything else (ink, warnings, success) stays the same. */
+class PaletteColors(
+    val sky: Color,
+    val mist: Color,
+    val segment: Color,
+    /** The main action: buttons, the selected chip, the slider thumb. Dark cocoa text sits on it. */
+    val star: Color,
+    /** Links and small accents on white. */
+    val caramel: Color,
+    val laterBg: Color,
+    val laterInk: Color,
+    /** Dividers between rows. */
+    val line: Color,
+    /** The grey bars that stand in for hidden text. */
+    val placeholder: Color,
+)
+
+object Palette {
+    /** Sky blue and star yellow: Classic and Nomi. */
+    val sky = PaletteColors(
+        sky = Color(0xFFCFE6FA),
+        mist = Color(0xFFEEF6FD),
+        segment = Color(0xFFD9E9F8),
+        star = Color(0xFFFFC83A),
+        caramel = Color(0xFFB85A1E),
+        laterBg = Color(0xFFE3EFFB),
+        laterInk = Color(0xFF1F4F8F),
+        line = Color(0xFFEEF2F6),
+        placeholder = Color(0xFFE6EDF4),
+    )
+
+    /**
+     * Poni's pinks, taken from her icon background (#F0D8E4) and her body (#F0A8B4).
+     * Cocoa text on [PaletteColors.star] is about 8:1, raspberry links on white about 6.5:1.
+     */
+    val pink = PaletteColors(
+        sky = Color(0xFFF9DCE6),
+        mist = Color(0xFFFFF2F6),
+        segment = Color(0xFFF6D3E0),
+        star = Color(0xFFF7A3B7),
+        caramel = Color(0xFFB02E5C),
+        laterBg = Color(0xFFF5E1F3),
+        laterInk = Color(0xFF7D2A6B),
+        line = Color(0xFFF5E4EA),
+        placeholder = Color(0xFFF3DDE5),
+    )
+
+    // Compose state, so every screen recolours when the avatar changes.
+    var current by mutableStateOf(sky)
+        private set
+
+    fun use(avatar: Avatar) {
+        val next = if (avatar == Avatar.PONI) pink else sky
+        if (current !== next) current = next
+    }
+}
+
+/** Colours from the design canvas: sky (or Poni's pink), cocoa ink and one bright colour for the main action. */
 object Nomi {
-    val Sky = Color(0xFFCFE6FA)
-    val Mist = Color(0xFFEEF6FD)
-    val Segment = Color(0xFFD9E9F8)
+    val Sky: Color get() = Palette.current.sky
+    val Mist: Color get() = Palette.current.mist
+    val Segment: Color get() = Palette.current.segment
+    val Star: Color get() = Palette.current.star
+    val Caramel: Color get() = Palette.current.caramel
+    val LaterBg: Color get() = Palette.current.laterBg
+    val LaterInk: Color get() = Palette.current.laterInk
+    val Line: Color get() = Palette.current.line
+    val Placeholder: Color get() = Palette.current.placeholder
+
     val White = Color(0xFFFFFFFF)
-    val Star = Color(0xFFFFC83A)
     val Cocoa = Color(0xFF2B1A0E)
     val CocoaBody = Color(0xFF3D2A1C)
     val Muted = Color(0xFF5A4434)
     val Faded = Color(0xFF8A7563)
-    val Caramel = Color(0xFFB85A1E)
     val Overdue = Color(0xFFA3203A)
     val OverdueBg = Color(0xFFFFE3E8)
     val Success = Color(0xFF2E8A55)
+    val SuccessBg = Color(0xFFD9F0E2)
     val Night = Color(0xFF1C2541)
     val NightInk = Color(0xFFFFF5E8)
     val Dough = Color(0xFFFFF8EC)
     val Scrim = Color(0x8C1C2541)
     val TodayBg = Color(0xFFFFF1D6)
     val TodayInk = Color(0xFF7A4A00)
-    val LaterBg = Color(0xFFE3EFFB)
-    val LaterInk = Color(0xFF1F4F8F)
 }
 
 val Nunito = FontFamily(
@@ -63,22 +129,24 @@ val NomiType = Typography(
     labelSmall = base.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
 )
 
-private val colors = lightColorScheme(
-    primary = Nomi.Star,
-    onPrimary = Nomi.Cocoa,
-    secondary = Nomi.Sky,
-    onSecondary = Nomi.Cocoa,
-    background = Nomi.Mist,
-    onBackground = Nomi.Cocoa,
-    surface = Nomi.White,
-    onSurface = Nomi.Cocoa,
-    surfaceVariant = Nomi.Mist,
-    onSurfaceVariant = Nomi.Muted,
-    error = Nomi.Overdue,
-    outline = Nomi.Muted,
-)
-
 @Composable
 fun NomiTheme(content: @Composable () -> Unit) {
+    val palette = Palette.current
+    val colors = remember(palette) {
+        lightColorScheme(
+            primary = palette.star,
+            onPrimary = Nomi.Cocoa,
+            secondary = palette.sky,
+            onSecondary = Nomi.Cocoa,
+            background = palette.mist,
+            onBackground = Nomi.Cocoa,
+            surface = Nomi.White,
+            onSurface = Nomi.Cocoa,
+            surfaceVariant = palette.mist,
+            onSurfaceVariant = Nomi.Muted,
+            error = Nomi.Overdue,
+            outline = Nomi.Muted,
+        )
+    }
     MaterialTheme(colorScheme = colors, typography = NomiType, content = content)
 }

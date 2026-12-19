@@ -65,7 +65,7 @@ fun ResizeControls(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        HorizontalDivider(color = Color(0xFFEEF2F6))
+        HorizontalDivider(color = Nomi.Line)
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
             Text("Fit Nomi to your thumb", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             Text("Fits about $fits", style = MaterialTheme.typography.labelMedium, color = Nomi.Muted)

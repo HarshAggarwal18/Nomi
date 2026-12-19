@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.harshaggarwal18.nomi.core.Kind
+import io.github.harshaggarwal18.nomi.ui.NomiMoment
+import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.core.PutOffChoice
 import io.github.harshaggarwal18.nomi.core.Thought
 import io.github.harshaggarwal18.nomi.core.TimeLabel
@@ -232,6 +234,9 @@ fun LiftedCard(drag: DragState) {
 @Composable
 fun BigCloud(
     @DrawableRes picture: Int,
+    moment: Moment? = null,
+    momentKey: Int = 0,
+    onMomentEnd: () -> Unit = {},
     drag: DragState?,
     slop: Float,
     onTap: () -> Unit,
@@ -255,21 +260,22 @@ fun BigCloud(
                 )
             }
         }
-        NomiPicture(
-            if (dragging) NomiArt.hungry else picture,
-            112.dp,
-            Modifier
-                .scale(scale)
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClickLabel = "Close",
-                    onLongClickLabel = if (onHold != null) "Fit the panel to your thumb" else null,
-                    onLongClick = onHold,
-                    onClick = onTap,
-                )
-                .semantics { contentDescription = "Nomi" },
-        )
+        val pictureModifier = Modifier
+            .scale(scale)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = "Close",
+                onLongClickLabel = if (onHold != null) "Fit the panel to your thumb" else null,
+                onLongClick = onHold,
+                onClick = onTap,
+            )
+            .semantics { contentDescription = "Nomi" }
+        if (moment != null && !dragging) {
+            NomiMoment(moment, 112.dp, pictureModifier, key = momentKey, rest = picture, onEnd = onMomentEnd)
+        } else {
+            NomiPicture(if (dragging) NomiArt.hungry else picture, 112.dp, pictureModifier)
+        }
     }
 }
 

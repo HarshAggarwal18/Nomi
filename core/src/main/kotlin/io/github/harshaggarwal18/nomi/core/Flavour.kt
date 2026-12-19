@@ -1,7 +1,7 @@
 package io.github.harshaggarwal18.nomi.core
 
 /**
- * The eight task flavours. Each one has its own Nomi icon in the app.
+ * The task flavours. Each one has its own Nomi icon in the app.
  *
  * [strong] words are clear signals ("pay", "call"); [weak] words only hint at a flavour
  * ("phone" can be a call or a thing to buy), so they count for less.
@@ -24,7 +24,10 @@ enum class Flavour(val strong: Set<String>, val weak: Set<String> = emptySet()) 
             "study", "exam", "assignment", "homework", "lecture", "lab", "viva", "revise", "revision",
             "syllabus", "quiz", "chapter", "practical", "semester", "dbms", "dsa",
         ),
-        weak = setOf("read", "notes", "class", "project", "submit", "test", "unit", "college", "teacher", "professor"),
+        weak = setOf(
+            "read", "notes", "class", "project", "submit", "test", "unit", "college", "teacher", "professor",
+            "library", "librarian", "textbook",
+        ),
     ),
     EXERCISE(
         strong = setOf("gym", "workout", "exercise", "yoga", "jog", "pushup", "pushups", "squat", "squats", "swim", "cardio"),
@@ -36,11 +39,24 @@ enum class Flavour(val strong: Set<String>, val weak: Set<String> = emptySet()) 
     ),
     TRAVEL(
         strong = setOf("train", "flight", "trip", "travel", "cab", "uber", "ola", "airport", "station", "irctc"),
-        weak = setOf("bus", "ticket", "book", "pack", "visa", "hotel"),
+        // Not "book": "the OS book" is a book, and "book a cab" already has "cab".
+        weak = setOf("bus", "ticket", "pack", "visa", "hotel"),
     ),
     SLEEP(
         strong = setOf("sleep", "nap", "bedtime"),
         weak = setOf("bed", "rest", "wake"),
+    ),
+    HEALTH(
+        strong = setOf("doctor", "medicine", "pill", "dentist", "hospital", "clinic", "checkup", "vaccine", "prescription", "pharmacy"),
+        weak = setOf("health", "fever", "blood", "dose", "physio"),
+    ),
+    WORK(
+        strong = setOf("meeting", "office", "standup", "deadline", "client", "interview", "internship", "resume"),
+        weak = setOf("work", "report", "boss", "team", "email", "mail", "slides"),
+    ),
+    GIFT(
+        strong = setOf("gift", "birthday", "bday", "anniversary"),
+        weak = setOf("present", "wrap", "party", "wedding", "surprise"),
     ),
 }
 

@@ -43,7 +43,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.harshaggarwal18.nomi.data.Hand
 import io.github.harshaggarwal18.nomi.data.ListView
+import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.graph
+import io.github.harshaggarwal18.nomi.ui.NomiMoment
 import io.github.harshaggarwal18.nomi.ui.ClayButton
 import io.github.harshaggarwal18.nomi.ui.Icons
 import io.github.harshaggarwal18.nomi.ui.Nomi
@@ -113,10 +115,16 @@ private fun Sheet(
     picture: Int,
     title: String,
     body: String,
+    moment: Moment? = null,
+    momentKey: Any = Unit,
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        NomiPicture(picture, 148.dp, Modifier.padding(vertical = 12.dp))
+        if (moment != null) {
+            NomiMoment(moment, 148.dp, Modifier.padding(vertical = 12.dp), key = momentKey, rest = picture)
+        } else {
+            NomiPicture(picture, 148.dp, Modifier.padding(vertical = 12.dp))
+        }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -136,11 +144,18 @@ private fun Sheet(
 
 @Composable
 private fun Welcome(onNext: () -> Unit, onRestore: () -> Unit) {
+    val graph = LocalContext.current.graph
+    val settings by graph.settings.state.collectAsState()
     Sheet(
-        picture = NomiArt.faceHappy,
-        title = "Hi, I'm Nomi",
+        picture = NomiArt.portrait,
+        // Waves hello, and again for each buddy you try.
+        moment = Moment.WAVE,
+        momentKey = settings.avatar,
+        title = "Hi, I'm ${NomiArt.name}",
         body = "A little cloud that floats at the edge of your screen and eats your thoughts before they slip away.",
     ) {
+        Text("Pick your buddy", style = MaterialTheme.typography.labelLarge)
+        BuddyPicker(settings.avatar) { a -> graph.settings.update { if (it.avatar == a) it else it.copy(avatar = a, outfit = 0) } }
         Hint("Tap me", "see everything you've told me")
         Hint("Shake me", "jot a quick note")
         Hint("Hold me and talk", "let go and I'll write it down")

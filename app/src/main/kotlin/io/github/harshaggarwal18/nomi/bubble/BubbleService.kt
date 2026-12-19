@@ -47,13 +47,16 @@ import io.github.harshaggarwal18.nomi.core.Group
 import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.core.Motion
 import io.github.harshaggarwal18.nomi.core.Thought
+import io.github.harshaggarwal18.nomi.data.Avatar
 import io.github.harshaggarwal18.nomi.data.Hand
+import io.github.harshaggarwal18.nomi.data.NomiSettings
 import io.github.harshaggarwal18.nomi.data.TapAction
 import io.github.harshaggarwal18.nomi.graph
-import io.github.harshaggarwal18.nomi.main.MainActivity
+import io.github.harshaggarwal18.nomi.main.HomeActivity
 import io.github.harshaggarwal18.nomi.panel.PanelActivity
 import io.github.harshaggarwal18.nomi.reminders.Notifications
 import io.github.harshaggarwal18.nomi.ui.NomiArt
+import io.github.harshaggarwal18.nomi.ui.currentMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -108,6 +111,7 @@ class BubbleService : Service() {
     private var dockedAtDown = 0
     /** Peeking further out, because something is due. */
     private var peekWide = false
+    private var shownAvatar: Avatar? = null
 
     private val holdCheck = Runnable { handle(classifier.onHoldTimer(SystemClock.uptimeMillis())) }
 
@@ -182,14 +186,20 @@ class BubbleService : Service() {
         view.setOnTouchListener { _, e -> onTouch(e); true }
         view.setAccessibilityActions(onType = { openType() }, onTalk = { openVoice() })
         view.setOnClickListener { onTap() } // for TalkBack's double tap
+        view.setShadow(graph.settings.current.bubbleShadow)
+        view.setBackdrop(if (graph.settings.current.bubbleBackdrop) NomiArt.art.backdrop else null)
         wm.addView(view, params)
         bubble = view
-        handler.post { placeAtEdge() }
+        handler.post {
+            placeAtEdge()
+            // Pops onto the screen with a sparkle (Lively only).
+            if (docked == 0) view.play(Moment.POP_IN, motion())
+        }
     }
 
     private fun notification(): Notification {
         val openApp = PendingIntent.getActivity(
-            this, 1, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            this, 1, Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val openList = PendingIntent.getActivity(
@@ -219,7 +229,7 @@ class BubbleService : Service() {
         val graph = graph
         scope.launch {
             combine(graph.repo.live, graph.settings.state, dueReminders) { thoughts, settings, due -> Triple(thoughts, settings, due) }
-                .collect { (thoughts, settings, due) -> render(thoughts, settings.bubbleSize.dp, due) }
+                .collect { (thoughts, settings, due) -> render(thoughts, settings, due) }
         }
         scope.launch {
             graph.events.events.collect { event ->
@@ -261,10 +271,17 @@ class BubbleService : Service() {
         }
     }
 
-    private fun render(thoughts: List<Thought>, sizeDp: Int, due: Set<Long>) {
+    private fun render(thoughts: List<Thought>, settings: NomiSettings, due: Set<Long>) {
         val view = bubble ?: return
         val now = LocalDateTime.now()
-        val newSize = dp(sizeDp)
+        view.setShadow(settings.bubbleShadow)
+        view.setBackdrop(if (settings.bubbleBackdrop) NomiArt.art.backdrop else null)
+        if (settings.avatar != shownAvatar) {
+            // A new avatar has its own peek picture.
+            shownAvatar = settings.avatar
+            if (docked != 0) applyDock()
+        }
+        val newSize = dp(settings.bubbleSize.dp)
         if (newSize != sizePx) {
             sizePx = newSize
             view.setSize(newSize)
@@ -302,12 +319,7 @@ class BubbleService : Service() {
     }
 
     /** Lively, Calm or Still, made still by battery saver or "remove animations". */
-    private fun motion(): Motion {
-        val chosen = graph.settings.current.motion
-        val saver = graph.settings.current.followBatterySaver && getSystemService(PowerManager::class.java).isPowerSaveMode
-        val noAnimations = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        return if (saver || noAnimations) Motion.STILL else chosen
-    }
+    private fun motion(): Motion = currentMotion()
 
     // ---------- Touch ----------
 
@@ -394,8 +406,11 @@ class BubbleService : Service() {
         if (docked != 0) {
             // Resting at the edge: a tap brings Nomi back out.
             buzz()
+            val side = docked
             setDocked(0)
             snapToEdge(animate = true)
+            // Slides back out of the edge (Lively only).
+            bubble?.play(Moment.PEEK_OUT, motion(), mirrored = side < 0)
             return
         }
         if (graph.events.panelOpen.value) {
@@ -417,7 +432,7 @@ class BubbleService : Service() {
             openType()
             return
         }
-        bubble?.hold(NomiArt.faceExcited)
+        bubble?.hold(NomiArt.faceListening)
         listeningFace = true
         startActivity(PanelActivity.voiceIntent(this))
     }
@@ -470,7 +485,19 @@ class BubbleService : Service() {
     /** Pushed past an edge: tuck Nomi in so only one eye peeks out. */
     private fun dock(side: Int) {
         buzz()
-        setDocked(side)
+        val view = bubble
+        val motion = motion()
+        if (view != null && NomiArt.facePeek != null && NomiArt.animation(Moment.PEEK_IN) != null &&
+            motion.allows(Moment.PEEK_IN) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        ) {
+            // Lively: Nomi slides into the edge first, then the window narrows to the part that peeks out.
+            snapAnimator?.cancel()
+            params.x = if (side < 0) 0 else screen().width() - sizePx
+            runCatching { wm.updateViewLayout(view, params) }
+            view.play(Moment.PEEK_IN, motion, mirrored = side < 0) { setDocked(side) }
+        } else {
+            setDocked(side)
+        }
         if (!graph.settings.dockTipShown) {
             graph.settings.dockTipShown = true
             Toast.makeText(this, "Nomi is resting at the edge. Tap it to bring it back.", Toast.LENGTH_LONG).show()
@@ -496,7 +523,8 @@ class BubbleService : Service() {
             val visible = (sizePx * if (peekWide) 0.62f else 0.5f).toInt()
             params.width = visible
             params.x = if (docked < 0) 0 else s.width() - visible
-            view.peek(docked, sizePx - visible)
+            // Something due: the whole face peeks out further, so the badge shows. Otherwise the peek picture.
+            view.peek(docked, sizePx - visible, if (peekWide) null else NomiArt.facePeek)
         }
         params.y = params.y.coerceIn(i.top + margin(), (s.height() - i.bottom - sizePx - margin()).coerceAtLeast(i.top + margin()))
         graph.settings.bubbleY = params.y

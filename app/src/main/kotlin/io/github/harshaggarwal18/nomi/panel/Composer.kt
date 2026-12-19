@@ -243,7 +243,7 @@ fun Composer(
     }
 
     Column(Modifier.fillMaxWidth()) {
-        if (divider) HorizontalDivider(color = Color(0xFFEEF2F6))
+        if (divider) HorizontalDivider(color = Nomi.Line)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -285,7 +285,7 @@ fun Composer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    justSaved?.let { Pill(it, Color(0xFFD9F0E2), Nomi.Success) }
+                    justSaved?.let { Pill(it, Nomi.SuccessBg, Nomi.Success) }
                     voiceNote?.let { Pill(it, Nomi.OverdueBg, Nomi.Overdue) }
                     if (draftWaiting) {
                         Pill("Private draft kept · Unlock", Nomi.TodayBg, Nomi.TodayInk, onClick = { env.private.unlock {} })

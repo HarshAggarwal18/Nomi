@@ -102,7 +102,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         graph.events.emit(NomiEvent.ReminderDue(id))
                         if (thought.isPrivate) {
                             // Never show a private thought's words outside the unlocked list.
-                            show(context, id, context.getString(R.string.reminder_private_text), R.drawable.nomi_face_wink, private = true)
+                            show(context, id, context.getString(R.string.reminder_private_text), NomiArt.faceShh, private = true)
                         } else {
                             show(context, id, thought.text, thought.flavour?.let { NomiArt.flavour(it) } ?: NomiArt.faceSurprised)
                         }

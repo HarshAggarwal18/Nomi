@@ -36,7 +36,7 @@ data class Access(
     val mic: Boolean = false,
 )
 
-class MainActivity : ComponentActivity() {
+class HomeActivity : ComponentActivity() {
 
     private var access by mutableStateOf(Access(overlay = false, notifications = false, exactAlarms = false, batteryFree = false))
 
@@ -72,6 +72,12 @@ class MainActivity : ComponentActivity() {
         if (s.onboarded && s.bubbleOn && access.overlay) BubbleService.start(this)
     }
 
+    override fun onStop() {
+        super.onStop()
+        // The home-screen icon changes only once you have left, since swapping it can close the app.
+        if (!isChangingConfigurations) LauncherIcons.apply(this, graph.settings.current.launcherIcon)
+    }
+
     private fun readAccess(): Access {
         val alarms = getSystemService(AlarmManager::class.java)
         val power = getSystemService(PowerManager::class.java)
@@ -89,10 +95,8 @@ class MainActivity : ComponentActivity() {
         if (uri == null) return@registerForActivityResult
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
-        graph.settings.current.backupFolder?.takeIf { it != uri.toString() }?.let { old ->
-            runCatching { contentResolver.releasePersistableUriPermission(old.toUri(), flags) }
-        }
-        graph.settings.update { it.copy(backupFolder = uri.toString()) }
+        releaseBackupPlaces(except = uri.toString())
+        graph.settings.update { it.copy(backupFolder = uri.toString(), backupFile = null) }
         lifecycleScope.launch {
             val ok = graph.backup.writeNow(force = true)
             toast(if (ok) "Backed up. Nomi keeps this file up to date." else "Nomi can't write to that folder. Try another, such as Documents.")
@@ -107,9 +111,41 @@ class MainActivity : ComponentActivity() {
                     val done = if (r.thoughts + r.money == 0) "Everything in that file is already here."
                     else "Restored ${r.thoughts} ${if (r.thoughts == 1) "thought" else "thoughts"} and ${r.money} money ${if (r.money == 1) "entry" else "entries"}."
                     // After a reinstall the folder is forgotten: say how to keep backing up.
-                    toast(if (graph.settings.current.backupFolder == null) "$done Choose a backup folder in settings to keep it up to date." else done)
+                    val s = graph.settings.current
+                    toast(if (s.backupFolder == null && s.backupFile == null) "$done Turn on backup in settings to keep it up to date." else done)
                 }
                 .onFailure { toast("That file isn't a Nomi backup, or it can't be read.") }
+        }
+    }
+
+    // One file the person creates, usually in Google Drive: Nomi keeps rewriting it and Drive uploads it.
+    private val pickBackupFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val kept = runCatching { contentResolver.takePersistableUriPermission(uri, flags) }.isSuccess
+        if (!kept) {
+            // Some places only allow writing once: save this copy and say so.
+            lifecycleScope.launch {
+                val ok = graph.backup.saveCopy(uri)
+                toast(if (ok) "Saved a copy, but that place won't let Nomi keep it up to date. Try Google Drive or a folder." else "Couldn't save there.")
+            }
+            return@registerForActivityResult
+        }
+        releaseBackupPlaces(except = uri.toString())
+        graph.settings.update { it.copy(backupFile = uri.toString(), backupFolder = null) }
+        lifecycleScope.launch {
+            val ok = graph.backup.writeNow(force = true)
+            val where = graph.backup.fileName(uri.toString())
+            toast(if (ok) "Backed up to $where. Nomi keeps this file up to date." else "Nomi can't write to that file. Try again, or choose a folder.")
+        }
+    }
+
+    /** Lets go of the old backup folder or file, so Android does not keep Nomi's access to it. */
+    private fun releaseBackupPlaces(except: String? = null) {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val s = graph.settings.current
+        listOfNotNull(s.backupFolder, s.backupFile).filter { it != except }.forEach { old ->
+            runCatching { contentResolver.releasePersistableUriPermission(old.toUri(), flags) }
         }
     }
 
@@ -178,15 +214,12 @@ class MainActivity : ComponentActivity() {
         unlockMoney = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.moneyIntent(this, turnOffLock = true)) },
         panelSize = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.resizeIntent(this)) },
         chooseBackupFolder = { runCatching { pickBackupFolder.launch(null) } },
+        chooseBackupFile = { runCatching { pickBackupFile.launch(io.github.harshaggarwal18.nomi.data.Backup.FILE_NAME) } },
         restoreBackup = { runCatching { pickRestoreFile.launch(arrayOf("application/json", "application/octet-stream", "text/*")) } },
         saveBackupCopy = { runCatching { saveBackupCopy.launch("Nomi backup ${java.time.LocalDate.now()}.json") } },
         stopBackup = {
-            graph.settings.current.backupFolder?.let { old ->
-                runCatching {
-                    contentResolver.releasePersistableUriPermission(old.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                }
-            }
-            graph.settings.update { it.copy(backupFolder = null) }
+            releaseBackupPlaces()
+            graph.settings.update { it.copy(backupFolder = null, backupFile = null) }
         },
     )
 
@@ -195,7 +228,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         fun settingsIntent(context: Context): Intent =
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            Intent(context, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }
 
@@ -214,6 +247,8 @@ class AccessActions(
     val unlockMoney: () -> Unit = {},
     val panelSize: () -> Unit = {},
     val chooseBackupFolder: () -> Unit = {},
+    /** Create one backup file, usually in Google Drive, through the system's Save screen. */
+    val chooseBackupFile: () -> Unit = {},
     val restoreBackup: () -> Unit = {},
     val saveBackupCopy: () -> Unit = {},
     val stopBackup: () -> Unit = {},
