@@ -152,6 +152,11 @@ class GoogleBackup(
                     "Linked $email and brought back ${restored.thoughts} ${if (restored.thoughts == 1) "thought" else "thoughts"} and ${restored.money} money ${if (restored.money == 1) "entry" else "entries"}."
                 else -> "Linked $email. Nomi backs up there by itself."
             }
+        } catch (e: BackupLocked) {
+            // The account's backup has a password: not linked yet; the screen asks for it, then links again.
+            markMerged(null)
+            settings.update { it.copy(googleAccount = null) }
+            throw e
         } catch (e: Exception) {
             // Not linked after all: nothing half-done is left behind.
             markMerged(null)
@@ -196,10 +201,14 @@ class GoogleBackup(
         uploading.withLock {
             val s = settings.current
             if (s.googleAccount == null) return@withLock false
-            val fingerprint = backup.json(s.backupPrivate, savedAt = null).hashCode() * 31 + s.googleAccount.hashCode()
+            val fingerprint = (backup.json(s.backupPrivate, savedAt = null).hashCode() * 31 + s.googleAccount.hashCode()) * 31 + backup.keyMark()
             if (!force && fingerprint == prefs.getInt("fingerprint", 0) && _status.value.problem == null) return@withLock true
             try {
-                val json = backup.json(s.backupPrivate)
+                // Only ever uploaded locked with the backup password.
+                val json = backup.sealed(s.backupPrivate) ?: run {
+                    setProblem(Backup.NEEDS_PASSWORD)
+                    return@withLock false
+                }
                 withFreshToken(token) { drive.upload(it, json) }
                 val now = System.currentTimeMillis()
                 _status.value = BackupStatus(now, null)
@@ -220,7 +229,12 @@ class GoogleBackup(
     internal suspend fun backUpQuietly(): Quiet {
         if (settings.current.googleAccount == null) return Quiet.DONE
         return when (val a = authorizeQuietly()) {
-            is Access.Token -> if (backUp(a.token)) Quiet.DONE else Quiet.RETRY
+            is Access.Token -> try {
+                if (backUp(a.token)) Quiet.DONE else if (_status.value.problem == Backup.NEEDS_PASSWORD) Quiet.DONE else Quiet.RETRY
+            } catch (e: BackupLocked) {
+                setProblem("The backup in your Google account has another password. Tap \u201cBack up now\u201d to enter it.")
+                Quiet.DONE
+            }
             is Access.NeedsYou -> {
                 setProblem("Google wants you to OK Nomi again. Tap \u201cBack up now\u201d.")
                 Quiet.DONE

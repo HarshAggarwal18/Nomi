@@ -350,6 +350,13 @@ fun Home(access: Access, actions: AccessActions) {
             )
             GoogleBlock(settings.googleAccount, googleStatus, actions)
             BackupBlock(settings.backupFolder, settings.backupFile, settings.backupPrivate, backup, actions)
+            val graphHere = LocalContext.current.graph
+            val hasPassword = remember(backup, googleStatus) { graphHere.vault.hasBackupKey }
+            LinkRow(
+                text = if (hasPassword) "Backups are locked with your password" else "Set a backup password (backups are paused until you do)",
+                onClick = actions.backupPassword,
+                trailing = if (hasPassword) "Change" else "Set",
+            )
             LinkRow(
                 text = if (deleted.isEmpty()) "Recently deleted: empty" else "Recently deleted (${deleted.size})",
                 enabled = deleted.isNotEmpty(),

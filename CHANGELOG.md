@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.0 (2026-12-19)
+
+Everything locked, a softer Nomi, and repeating money that starts with a lump sum.
+
+**Encryption**
+- **Your thoughts and money are encrypted on the phone** (SQLCipher, AES-256). The key is random and locked by Android's hardware Keystore. The first start converts your existing data once; if that can't finish, nothing is lost and it tries again next time.
+- **The half-typed draft is encrypted** too.
+- **Backups are locked with a backup password** you choose (AES-256-GCM; key from your password via PBKDF2-SHA256, 210,000 rounds). This covers the Google account backup, the backup file and "Save a copy". Without a password Nomi pauses backups rather than write them readable. Settings › Never lose a thought › *Backup password* sets or changes it.
+- **Restoring a locked backup asks for its password**, also when linking Google on a new phone. Old plain backups still restore.
+- If you already back up, Nomi asks for a password on first start and rewrites the backup locked.
+- **If you forget the backup password, that backup can't be opened.** Nomi can't recover it.
+- Android's own device backup no longer copies Nomi's data (it couldn't be unlocked on another phone).
+- The app is now about 15 MB, and runs on ARM phones only.
+
+**Nomi's look**
+- **A softer sky-blue theme for Nomi** (the boy buddy): baby-blue backgrounds, a deeper blue for words and buttons' text, and a mint accent for "later", in place of the old brown-and-caramel. Poni keeps her pink; Classic keeps its colours.
+
+**Money**
+- **Repeating money can start with a lump sum.** Pick Daily, Weekly or Monthly and you get two amounts: *Starting amount (added once)* and *Add each time*. For example: I gave ₹5,000 now, then add ₹100 every day. The starting amount is optional; Undo takes back both.
+
 ## 0.7.0 (2026-12-19)
 
 Clearer actions, smoother talking, and short summaries.

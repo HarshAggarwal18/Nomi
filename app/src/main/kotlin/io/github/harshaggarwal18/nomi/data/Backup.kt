@@ -36,6 +36,9 @@ data class BackupStatus(val lastAt: Long? = null, val problem: String? = null)
 /** How much a restore added. Things already in Nomi are skipped, so restoring twice adds nothing. */
 data class RestoreResult(val thoughts: Int, val money: Int)
 
+/** The backup is locked with a password this phone doesn't know yet. [sealed] is the backup, to try a password on. */
+class BackupLocked(val sealed: String) : Exception("This backup is locked with a password")
+
 /**
  * Keeps everything in a plain JSON file, "Nomi backup.json", either in a folder the person picks
  * (Documents, a Downloads subfolder) or as one file they create in Google Drive through the
@@ -50,13 +53,15 @@ data class RestoreResult(val thoughts: Int, val money: Int)
  * charging on Wi-Fi, needs Google backup switched on, and only restores into an app signed
  * with the same key. The file is the backup the person can see and hold.
  *
- * The file is not encrypted: anyone who opens it can read it. Private thoughts can be left out.
+ * From 0.8.0 the file is locked with the backup password (see [BackupCrypto]); without one set,
+ * Nomi doesn't write backups at all. Older, plain backups can still be restored.
  */
 class Backup(
     private val context: Context,
     private val db: NomiDatabase,
     private val settings: SettingsStore,
     private val repo: ThoughtRepository,
+    private val vault: Vault? = null,
 ) {
     private val prefs = context.getSharedPreferences("nomi_backup", Context.MODE_PRIVATE)
     private val _status = MutableStateFlow(
@@ -146,22 +151,40 @@ class Backup(
         }.toString(1)
     }
 
+    /**
+     * The backup as it is written anywhere: locked with the backup password. Null when no
+     * password is set yet, so nothing readable is ever written.
+     */
+    suspend fun sealed(includePrivate: Boolean): String? {
+        val v = vault ?: return json(includePrivate)
+        val key = v.backupKey() ?: return null
+        return io.github.harshaggarwal18.nomi.core.BackupCrypto.seal(json(includePrivate), key)
+    }
+
+    /** Changes with the password, so a new password rewrites the backups straight away. */
+    fun keyMark(): Int = vault?.backupKey()?.saltText?.hashCode() ?: 0
+
     /** Writes the backup file now. False, with [BackupStatus.problem] set, when it could not. */
     suspend fun writeNow(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         writing.withLock {
             val s = settings.current
             val file = s.backupFile
             val where = file ?: s.backupFolder ?: return@withLock false
-            val fingerprint = json(s.backupPrivate, savedAt = null).hashCode() * 31 + where.hashCode()
+            val fingerprint = (json(s.backupPrivate, savedAt = null).hashCode() * 31 + where.hashCode()) * 31 + keyMark()
             if (!force && fingerprint == prefs.getInt("fingerprint", 0) && _status.value.problem == null && _status.value.lastAt != null) {
                 return@withLock true
             }
-            val ok = runCatching {
+            val locked = sealed(s.backupPrivate)
+            val ok = locked != null && runCatching {
                 val target = if (file != null) file.toUri() else fileIn(where.toUri())
-                write(target, json(s.backupPrivate).toByteArray())
+                write(target, locked.toByteArray())
             }.isSuccess
             val now = System.currentTimeMillis()
-            val problem = if (file != null) "Can't reach the backup file. Choose it again." else "Can't reach the backup folder. Choose it again."
+            val problem = when {
+                locked == null -> NEEDS_PASSWORD
+                file != null -> "Can't reach the backup file. Choose it again."
+                else -> "Can't reach the backup folder. Choose it again."
+            }
             _status.value = if (ok) BackupStatus(now, null) else _status.value.copy(problem = problem)
             prefs.edit {
                 if (ok) {
@@ -178,7 +201,8 @@ class Backup(
 
     /** Saves a one-off copy to a file the person just created with the system's "Save" screen. */
     suspend fun saveCopy(uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        runCatching { write(uri, json(settings.current.backupPrivate).toByteArray()) }.isSuccess
+        val locked = sealed(settings.current.backupPrivate) ?: return@withContext false
+        runCatching { write(uri, locked.toByteArray()) }.isSuccess
     }
 
     /** Where a single backup file lives, for the settings screen: "Google Drive", or the file's name. */
@@ -211,7 +235,19 @@ class Backup(
     /** The same, from a backup's text, such as the copy in Google Drive. */
     suspend fun restore(text: String): RestoreResult = withContext(Dispatchers.IO) {
         require(text.length <= MAX_FILE_BYTES) { "Backup too big" }
-        val root = JSONObject(text)
+        val plain = if (io.github.harshaggarwal18.nomi.core.BackupCrypto.isSealed(text)) {
+            // A locked backup: open it with a key this phone has for it, or ask for the password.
+            val (salt, _) = io.github.harshaggarwal18.nomi.core.BackupCrypto.saltOf(text)
+            val key = vault?.backupKeyFor(salt) ?: throw BackupLocked(text)
+            try {
+                io.github.harshaggarwal18.nomi.core.BackupCrypto.open(text, key)
+            } catch (e: io.github.harshaggarwal18.nomi.core.BackupCrypto.WrongPassword) {
+                throw BackupLocked(text)
+            }
+        } else {
+            text
+        }
+        val root = JSONObject(plain)
         require(root.optString("app") == "Nomi") { "Not a Nomi backup" }
         val thoughts = root.optJSONArray("thoughts") ?: JSONArray()
         val money = root.optJSONArray("money") ?: JSONArray()
@@ -343,6 +379,7 @@ class Backup(
         /** Google Drive's storage provider; its files are uploaded to the person's Google account. */
         private const val DRIVE_AUTHORITY = "com.google.android.apps.docs"
         const val FORMAT = 1
+        const val NEEDS_PASSWORD = "Set a backup password so your backup is locked. Nomi won't back up until you do."
         private const val MAX_FILE_BYTES = 20 * 1024 * 1024
     }
 }

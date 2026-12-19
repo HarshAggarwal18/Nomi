@@ -40,11 +40,29 @@ class HomeActivity : ComponentActivity() {
 
     private var access by mutableStateOf(Access(overlay = false, notifications = false, exactAlarms = false, batteryFree = false))
 
+    /** A backup-password question on screen, if any. */
+    private var ask by mutableStateOf<PasswordAsk?>(null)
+
+    /** Backups are only ever written locked: ask for a password first if there is none. */
+    private fun withPassword(then: () -> Unit) {
+        if (graph.vault.hasBackupKey) then() else ask = PasswordAsk.Set(changing = false, then = then)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         googleStep = savedInstanceState?.getString("googleStep")?.let { name -> GoogleStep.entries.firstOrNull { it.name == name } }
         access = readAccess()
+        // Backups made before v0.8 were plain. Ask for a password now and rewrite them locked.
+        val current = graph.settings.current
+        if (savedInstanceState == null && !graph.vault.hasBackupKey &&
+            (current.backupFolder != null || current.backupFile != null || current.googleAccount != null)
+        ) {
+            ask = PasswordAsk.Set(changing = false) {
+                lifecycleScope.launch { graph.backup.writeNow(force = true) }
+                if (graph.settings.current.googleAccount != null) withGoogle(GoogleStep.BACK_UP)
+            }
+        }
         setContent {
             NomiTheme {
                 val settings by graph.settings.state.collectAsState()
@@ -61,6 +79,28 @@ class HomeActivity : ComponentActivity() {
                     )
                 } else {
                     Home(access = access, actions = actions)
+                }
+                ask?.let { a ->
+                    PasswordDialog(
+                        ask = a,
+                        onSet = { pw ->
+                            graph.vault.setBackupPassword(pw)
+                            runOnUiThread {
+                                ask = null
+                                toast("Backups are locked with your password.")
+                                (a as? PasswordAsk.Set)?.then?.invoke()
+                            }
+                        },
+                        onTry = { pw ->
+                            val ok = graph.vault.unlockBackup((a as PasswordAsk.Unlock).sealed, pw)
+                            if (ok) runOnUiThread {
+                                ask = null
+                                a.then()
+                            }
+                            ok
+                        },
+                        onDismiss = { ask = null },
+                    )
                 }
             }
         }
@@ -107,7 +147,10 @@ class HomeActivity : ComponentActivity() {
     }
 
     private val pickRestoreFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
+        if (uri != null) restoreFrom(uri)
+    }
+
+    private fun restoreFrom(uri: android.net.Uri) {
         lifecycleScope.launch {
             runCatching { graph.backup.restore(uri) }
                 .onSuccess { r ->
@@ -117,7 +160,10 @@ class HomeActivity : ComponentActivity() {
                     val s = graph.settings.current
                     toast(if (s.backupFolder == null && s.backupFile == null) "$done Turn on backup in settings to keep it up to date." else done)
                 }
-                .onFailure { toast("That file isn't a Nomi backup, or it can't be read.") }
+                .onFailure { e ->
+                    if (e is io.github.harshaggarwal18.nomi.data.BackupLocked) ask = PasswordAsk.Unlock(e.sealed) { restoreFrom(uri) }
+                    else toast("That file isn't a Nomi backup, or it can't be read.")
+                }
         }
     }
 
@@ -152,9 +198,31 @@ class HomeActivity : ComponentActivity() {
 
     private fun googleNext(step: GoogleStep, token: String) {
         lifecycleScope.launch {
-            when (step) {
-                GoogleStep.LINK -> toast(graph.google.link(token))
-                GoogleStep.BACK_UP -> toast(if (graph.google.backUp(token, force = true)) "Backed up to your Google account." else graph.google.status.value.problem ?: "Couldn't back up just now.")
+            try {
+                when (step) {
+                    GoogleStep.LINK -> {
+                        val said = graph.google.link(token)
+                        // Linked, but nothing can be uploaded until backups have a password.
+                        if (!graph.vault.hasBackupKey && graph.settings.current.googleAccount != null) {
+                            ask = PasswordAsk.Set(changing = false) { withGoogle(GoogleStep.BACK_UP) }
+                        } else {
+                            toast(said)
+                        }
+                    }
+                    GoogleStep.BACK_UP -> {
+                        val ok = graph.google.backUp(token, force = true)
+                        val problem = graph.google.status.value.problem
+                        when {
+                            ok -> toast("Backed up to your Google account, locked with your password.")
+                            problem == io.github.harshaggarwal18.nomi.data.Backup.NEEDS_PASSWORD ->
+                                ask = PasswordAsk.Set(changing = false) { withGoogle(GoogleStep.BACK_UP) }
+                            else -> toast(problem ?: "Couldn't back up just now.")
+                        }
+                    }
+                }
+            } catch (e: io.github.harshaggarwal18.nomi.data.BackupLocked) {
+                // The Google account's backup has a password this phone doesn't know yet.
+                ask = PasswordAsk.Unlock(e.sealed) { googleNext(step, token) }
             }
         }
     }
@@ -259,8 +327,15 @@ class HomeActivity : ComponentActivity() {
         openMoney = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.moneyIntent(this)) },
         unlockMoney = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.moneyIntent(this, turnOffLock = true)) },
         panelSize = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.resizeIntent(this)) },
-        chooseBackupFolder = { runCatching { pickBackupFolder.launch(null) } },
-        chooseBackupFile = { runCatching { pickBackupFile.launch(io.github.harshaggarwal18.nomi.data.Backup.FILE_NAME) } },
+        chooseBackupFolder = { withPassword { runCatching { pickBackupFolder.launch(null) } } },
+        chooseBackupFile = { withPassword { runCatching { pickBackupFile.launch(io.github.harshaggarwal18.nomi.data.Backup.FILE_NAME) } } },
+        backupPassword = {
+            ask = PasswordAsk.Set(changing = graph.vault.hasBackupKey) {
+                // Lock what's already backed up with the new password straight away.
+                lifecycleScope.launch { graph.backup.writeNow(force = true) }
+                if (graph.settings.current.googleAccount != null) withGoogle(GoogleStep.BACK_UP)
+            }
+        },
         linkGoogle = { withGoogle(GoogleStep.LINK) },
         googleBackupNow = { withGoogle(GoogleStep.BACK_UP) },
         unlinkGoogle = {
@@ -270,7 +345,7 @@ class HomeActivity : ComponentActivity() {
             }
         },
         restoreBackup = { runCatching { pickRestoreFile.launch(arrayOf("application/json", "application/octet-stream", "text/*")) } },
-        saveBackupCopy = { runCatching { saveBackupCopy.launch("Nomi backup ${java.time.LocalDate.now()}.json") } },
+        saveBackupCopy = { withPassword { runCatching { saveBackupCopy.launch("Nomi backup ${java.time.LocalDate.now()}.json") } } },
         stopBackup = {
             releaseBackupPlaces()
             graph.settings.update { it.copy(backupFolder = null, backupFile = null) }
@@ -310,4 +385,6 @@ class AccessActions(
     val restoreBackup: () -> Unit = {},
     val saveBackupCopy: () -> Unit = {},
     val stopBackup: () -> Unit = {},
+    /** Set or change the password that locks every backup. */
+    val backupPassword: () -> Unit = {},
 )

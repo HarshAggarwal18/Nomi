@@ -109,9 +109,11 @@ Nomi is early and not on the Play Store yet.
 2. Open it on your phone and allow "Install unknown apps" for your browser or file manager when asked.
 3. Open Nomi and follow the three welcome steps. Only "Float over other apps" is required.
 
+Nomi runs on ARM phones (practically every Android phone). x86 emulators and the rare x86 tablet aren't supported, because the encryption library is shipped only for ARM to keep the download small.
+
 **Updating:** from 0.3.0 on, a new release installs over the old one and keeps everything. Coming from 0.1 or 0.2, uninstall first (those were signed with temporary keys); that removes what you saved there.
 
-**Keep a backup:** Settings › Never lose a thought › *Link Google account*. After reinstalling, or on a new phone, tap *Restore from my Google account* on the welcome screen and pick the same account. Linking only works in a copy of Nomi set up in Google Cloud: see [Google backup setup](#google-backup-setup). Without it, use *Or keep a backup file you can see* (Drive, Documents…) and restore with *I have a Nomi backup file*.
+**Keep a backup:** Settings › Never lose a thought › *Link Google account*. After reinstalling, or on a new phone, tap *Restore from my Google account* on the welcome screen and pick the same account, then type your backup password. Linking only works in a copy of Nomi set up in Google Cloud: see [Google backup setup](#google-backup-setup). Without it, use *Or keep a backup file you can see* (Drive, Documents…) and restore with *I have a Nomi backup file*.
 
 **Share links:** to open friends' links straight in Nomi, allow it once in Android settings › Apps › Nomi › Open by default › add `harshaggarwal18.github.io`. Otherwise the link's page has an *Open in Nomi* button.
 
@@ -203,6 +205,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [x] v0.5: link a Google account for automatic backup, repeating money, smaller panel with smaller text
 - [x] v0.6: sounds
 - [x] v0.7: tap a task for its actions, double-tap to edit, finished tasks clear away, talking through pauses, summaries of long thoughts
+- [x] v0.8: encrypted database and draft, password-locked backups, softer blue theme for Nomi, repeating money with a starting amount
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos
@@ -214,15 +217,21 @@ Ideas and bug reports are welcome in [Issues](https://github.com/HarshAggarwal18
 
 ## Privacy
 
-Nomi stores everything in the app's private storage on your phone. If you have Android's own device backup turned on, your phone may include Nomi's data in that backup.
+Nomi stores everything in the app's private storage on your phone, **encrypted** (from 0.8.0):
+
+- **Thoughts and money** are in a database encrypted with SQLCipher (AES-256). Its key is random, made on your phone, and itself locked by a key in Android's hardware-backed Keystore, which never leaves the phone. On the first start of 0.8.0 Nomi converts your existing database once; if that can't finish, it keeps the old one and tries again next start.
+- **The half-typed draft** is sealed with the same Keystore key.
+- **Android's own device backup no longer includes Nomi's data.** A restored copy could never be unlocked on another phone, because the Keystore key doesn't travel. Use Nomi's own backup (below) instead.
+- If the phone's Keystore is ever reset (some factory resets do this), the database can't be opened. Nomi then starts empty and keeps the old file aside; restore from your backup.
+- What is **not** encrypted: settings (like your chosen buddy or panel size), and share links, which are meant to be read by whoever you send them to.
 
 **Internet.** From 0.5.0, Nomi has the internet permission, for one thing: backing up to your Google account. Until you link an account it makes no network requests. Once linked, it talks only to `www.googleapis.com`: to read your email address (to show which account is linked) and to read and write one file, `Nomi backup.json`, in your Drive's hidden app data folder. That folder is visible only to Nomi; it doesn't count as a file in your Drive list, though it uses your storage, and you can delete it in Drive › Settings › Manage apps. Nomi can't see any other Drive files. Signing in and saying OK happen on Google Play services' own screens, so Nomi never sees your password. *Unlink* stops the backups and takes back Nomi's access; the backup stays in Drive so you can restore it later. The backup runs through Android's WorkManager, which adds two small permissions: network state (to wait until you're online) and wake lock (to finish an upload it started). There are no ads or analytics of Nomi's own. One exception since 0.7.0: the ML Kit library used for summaries includes Google's data transport, which ML Kit uses to send Google usage and performance data about the summarizer. Nomi doesn't control what it sends, and we haven't checked its traffic; Google's ML Kit terms describe it. Your thoughts are summarized on the phone, not sent to a server for that.
 
-**Private thoughts** are hidden, not encrypted. The words are kept in the same private storage as everything else, which other apps cannot read. Nomi hides them from anyone using or looking at your unlocked phone: in the list, in reminders (which say only "a private reminder") and in the "Saved" message. Unlocking uses Android's own fingerprint, face or screen-lock check; Nomi never sees your fingerprint or PIN. If the phone has no screen lock, private thoughts cannot be locked, and Nomi says so.
+**Private thoughts** are encrypted like everything else in the database, and on top of that hidden behind your fingerprint. Nomi hides them from anyone using or looking at your unlocked phone: in the list, in reminders (which say only "a private reminder") and in the "Saved" message. Unlocking uses Android's own fingerprint, face or screen-lock check; Nomi never sees your fingerprint or PIN. If the phone has no screen lock, private thoughts cannot be locked, and Nomi says so.
 
-**Money** is stored like your thoughts, in Nomi's private storage. The lock hides it (and its totals on the home screen) until you unlock; like private thoughts, it is hidden, not encrypted.
+**Money** is stored like your thoughts, in the encrypted database. The lock also hides it (and its totals on the home screen) until you unlock.
 
-**Backups** (in your Google account or a file you choose) are plain JSON, not encrypted, so anyone with access to that Google account or file can read them. Private thoughts are included unless you switch off "Include private thoughts". Money is always included.
+**Backups** (in your Google account or a file you choose) are **locked with a backup password** you set: AES-256-GCM, with the key made from your password by PBKDF2-SHA256 (210,000 rounds). Anyone who gets the file or your Google account sees only scrambled data. Nomi won't write a backup until you set a password; it says "backups are paused" instead. **If you forget the password, the backup can't be opened, not even by Nomi**; set a new one and Nomi makes a fresh backup from what's on the phone. Backups from before 0.8.0 were plain; Nomi asks for a password on first start and rewrites them locked (delete any extra copies you saved yourself). Private thoughts are included unless you switch off "Include private thoughts". Money is always included.
 
 **Share links** put the shared thoughts inside the link, after the `#`. Browsers never send that part to a server, so the GitHub Pages site that shows the list never receives them. Anyone who has the link can read what's in it, so share it like you would the text itself. Private thoughts can't be shared.
 

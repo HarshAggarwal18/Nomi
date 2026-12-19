@@ -540,15 +540,21 @@ private fun MoneyEditPanel(
     // Only new money can repeat: null is once.
     var every by remember(screen) { mutableStateOf<RepeatEvery?>(null) }
     var times by remember(screen) { mutableStateOf("") }
+    // Repeating: what is added each day/week/month. [amount] is then the starting amount, added once.
+    var eachTime by remember(screen) { mutableStateOf("") }
     var tried by remember { mutableStateOf(false) }
     val parsed = Amount.parse(amount, MoneyFormat.digits)
+    val eachParsed = Amount.parse(eachTime, MoneyFormat.digits)
+    // While repeating, the starting amount may be left empty (nothing added up front).
+    val startMinor: Long? = if (every != null && amount.isBlank()) 0L else parsed
     val nameOk = person.isNotBlank()
     val timesParsed = times.trim().toIntOrNull()
     val timesOk = times.isBlank() || (timesParsed != null && timesParsed in 1..Repeats.MOST_TIMES)
 
     fun save() {
         tried = true
-        val minor = parsed ?: return
+        val minor = startMinor ?: return
+        if (every != null && eachParsed == null) return
         if (!nameOk || !timesOk) return
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
         Sounds.play(Sfx.COIN)
@@ -557,8 +563,15 @@ private fun MoneyEditPanel(
             when {
                 editing != null -> graph.money.edit(editing.id, person, minor, way, date, note)
                 repeatEvery != null -> {
-                    val id = graph.money.repeat(person, minor, way, repeatEvery, date, timesParsed, note)
-                    onNotice(Notice("Adds ${MoneyFormat.amount(minor)} ${Repeats.label(repeatEvery)}. Stop it on ${person.trim()}'s page.") { graph.money.undoRepeat(id) })
+                    val each = eachParsed ?: return@launch
+                    // The starting amount goes in once (never on a future day), then the repeat adds [each].
+                    val startId = if (minor > 0) graph.money.add(person, minor, way, minOf(date, LocalDate.now()), note) else null
+                    val id = graph.money.repeat(person, each, way, repeatEvery, date, timesParsed, note)
+                    val start = if (startId != null) MoneyFormat.amount(minor) + " now, then " else ""
+                    onNotice(Notice("Adds $start${MoneyFormat.amount(each)} ${Repeats.label(repeatEvery)}. Stop it on ${person.trim()}'s page.") {
+                        graph.money.undoRepeat(id)
+                        if (startId != null) graph.money.delete(startId)
+                    })
                 }
                 else -> graph.money.add(person, minor, way, date, note)
             }
@@ -608,10 +621,10 @@ private fun MoneyEditPanel(
             Field(
                 value = amount,
                 onChange = { amount = it },
-                label = "How much",
-                placeholder = "0",
+                label = if (every != null) "Starting amount (added once)" else "How much",
+                placeholder = if (every != null) "0 (optional)" else "0",
                 prefix = MoneyFormat.symbol(),
-                error = if (tried && parsed == null) "Type an amount, like 250 or 99.50" else null,
+                error = if (tried && startMinor == null) "Type an amount, like 250 or 99.50" else null,
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                 big = true,
             )
@@ -654,6 +667,16 @@ private fun MoneyEditPanel(
             }
             if (repeating != null) {
                 Field(
+                    value = eachTime,
+                    onChange = { eachTime = it },
+                    label = "Add each time",
+                    placeholder = "100",
+                    prefix = MoneyFormat.symbol(),
+                    error = if (tried && eachParsed == null) "How much to add each time, like 100" else null,
+                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                    big = true,
+                )
+                Field(
                     value = times,
                     onChange = { times = it.filter(Char::isDigit).take(4) },
                     label = "How many times",
@@ -661,7 +684,8 @@ private fun MoneyEditPanel(
                     error = if (tried && !timesOk) "A number from 1 to ${Repeats.MOST_TIMES}, or leave it empty" else null,
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                 )
-                val each = parsed?.let { MoneyFormat.amount(it) } ?: "the amount"
+                val each = eachParsed?.let { MoneyFormat.amount(it) } ?: "the amount"
+                val start = startMinor?.takeIf { it > 0 }?.let { MoneyFormat.amount(it) + " now, then " }.orEmpty()
                 val toWhat = if (way == MoneyWay.GAVE) "what they owe you" else "what you owe them"
                 val first = when {
                     date.isAfter(LocalDate.now()) -> "from " + MoneyFormat.dayInSentence(date)
@@ -669,7 +693,7 @@ private fun MoneyEditPanel(
                     else -> "from " + MoneyFormat.dayInSentence(date) + " (the days since then are added now)"
                 }
                 Text(
-                    "Adds $each to $toWhat ${Repeats.label(repeating)}, $first" +
+                    "Adds $start$each to $toWhat ${Repeats.label(repeating)}, $first" +
                         (timesParsed?.takeIf { timesOk }?.let { ", $it ${if (it == 1) "time" else "times"}" } ?: ", until you stop it") + ".",
                     style = MaterialTheme.typography.bodySmall,
                 )

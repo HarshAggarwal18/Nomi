@@ -102,6 +102,7 @@ class PanelTest {
     fun setUp(): Unit = runBlocking {
         graph.drafts.clear()
         withContext(Dispatchers.IO) { graph.db.clearAllTables() }
+        if (!graph.vault.hasBackupKey) graph.vault.setBackupPassword("test backup password")
         graph.settings.update { it.copy(listView = ListView.SIMPLE, moneyLocked = false, panelHeight = 0.7f, panelWidth = 1f, summaries = false) }
         val today = now.toLocalDate()
         graph.repo.add("Call Mom about the train tickets for the holidays", Kind.TASK, Flavour.CALL, now.minusHours(20))
@@ -296,7 +297,7 @@ class PanelTest {
         assertEquals(NomiArt.poni.outfits[1].picture, NomiArt.portrait)
 
         graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 0) }
-        assertTrue(Palette.current === Palette.sky)
+        assertTrue(Palette.current === Palette.blue)
         assertEquals(NomiArt.nomi.happy, NomiArt.portrait)
         // An outfit number the buddy doesn't have means no outfit, not a crash.
         graph.settings.update { it.copy(avatar = Avatar.PONI, outfit = 12) }
@@ -367,10 +368,63 @@ class PanelTest {
         graph.settings.update { it.copy(backupFile = Uri.fromFile(file).toString(), backupFolder = null) }
         assertTrue(graph.backup.writeNow(force = true))
         val written = file.readText()
-        assertTrue(written.contains("Submit DBMS assignment"))
+        // Locked: the file on its own shows nothing, the password opens it.
+        assertTrue(io.github.harshaggarwal18.nomi.core.BackupCrypto.isSealed(written))
+        assertFalse(written.contains("Submit DBMS assignment"))
+        assertTrue(opened(written).contains("Submit DBMS assignment"))
         assertFalse(written.contains("old"))
         // Settings name Drive's files by place, not by their long document id.
         assertEquals("Google Drive", graph.backup.fileName("content://com.google.android.apps.docs.storage/document/acc%3D1%3Bdoc%3Dencoded%3Dabc"))
+    }
+
+    /** Opens a locked backup (or the locked JSON part of an upload) with the test password. */
+    private fun opened(text: String): String {
+        val start = text.indexOf("{\"app\":\"Nomi\",\"sealed\"").let { if (it < 0) text.indexOf('{') else it }
+        val json = org.json.JSONObject(org.json.JSONTokener(text.substring(start)).nextValue().toString())
+        return io.github.harshaggarwal18.nomi.core.BackupCrypto.open(json.toString(), "test backup password")
+    }
+
+    /** Without a password nothing is written: a backup is never left readable. */
+    @Test
+    fun noPasswordMeansNoBackup(): Unit = runBlocking {
+        val app2 = app
+        val vaultDir = File(app2.noBackupFilesDir, "vault/backup.keys")
+        val saved = vaultDir.takeIf { it.exists() }?.readBytes()
+        vaultDir.delete()
+        try {
+            assertFalse(graph.vault.hasBackupKey)
+            val file = File(app.cacheDir, "no-password.json").apply { writeText("") }
+            graph.settings.update { it.copy(backupFile = Uri.fromFile(file).toString(), backupFolder = null) }
+            assertFalse(graph.backup.writeNow(force = true))
+            assertEquals("", file.readText())
+            assertEquals(io.github.harshaggarwal18.nomi.data.Backup.NEEDS_PASSWORD, graph.backup.status.value.problem)
+        } finally {
+            saved?.let { vaultDir.writeBytes(it) }
+            graph.settings.update { it.copy(backupFile = null) }
+        }
+    }
+
+    /** A locked backup from another phone asks for its password, then restores. */
+    @Test
+    fun lockedBackupNeedsItsPassword(): Unit = runBlocking {
+        val plain = """{"app":"Nomi","format":1,"thoughts":[{"text":"Only with the password","kind":"NOTE","createdAt":1000,"updatedAt":1000}],"money":[]}"""
+        val locked = io.github.harshaggarwal18.nomi.core.BackupCrypto.seal(plain, io.github.harshaggarwal18.nomi.core.BackupCrypto.newKey("other phone password", rounds = 1000))
+        val e = runCatching { graph.backup.restore(locked) }.exceptionOrNull()
+        assertTrue(e is io.github.harshaggarwal18.nomi.data.BackupLocked)
+        assertFalse(graph.vault.unlockBackup(locked, "wrong password"))
+        assertTrue(graph.vault.unlockBackup(locked, "other phone password"))
+        graph.backup.restore(locked)
+        assertTrue(graph.repo.live.first().any { it.text == "Only with the password" })
+    }
+
+    /** The half-typed draft is kept sealed, never as plain text. */
+    @Test
+    fun draftIsKeptSealed() {
+        graph.drafts.save("my secret draft words", false)
+        val prefs = File(app.dataDir, "shared_prefs").listFiles().orEmpty().joinToString("") { it.readText() }
+        assertFalse(prefs.contains("my secret draft words"))
+        assertEquals("my secret draft words", io.github.harshaggarwal18.nomi.data.DraftStore(app, graph.vault).current)
+        graph.drafts.clear()
     }
 
     /** A pretend Google: answers in order and keeps what Nomi sent. */
@@ -407,8 +461,9 @@ class PanelTest {
         assertTrue(graph.repo.live.first().any { it.text == "From the old phone" })
         val upload = google.sent.last()
         assertEquals("PATCH", upload.headers["X-HTTP-Method-Override"])
-        assertTrue("old backup kept", upload.bodyText.contains("From the old phone"))
-        assertTrue("this phone's thoughts added", upload.bodyText.contains("Submit DBMS assignment"))
+        assertFalse("sent locked", upload.bodyText.contains("Submit DBMS assignment"))
+        assertTrue("old backup kept", opened(upload.bodyText).contains("From the old phone"))
+        assertTrue("this phone's thoughts added", opened(upload.bodyText).contains("Submit DBMS assignment"))
         assertTrue(account.status.value.lastAt != null)
     }
 
@@ -432,7 +487,7 @@ class PanelTest {
         assertTrue(account.backUp("t0k"))
 
         assertTrue("downloaded first", google.sent[1].url.endsWith("alt=media"))
-        assertTrue(google.sent.last().bodyText.contains("Written on the old phone last night"))
+        assertTrue(opened(google.sent.last().bodyText).contains("Written on the old phone last night"))
         // Merged once: later backups just upload.
         val later = FakeGoogle(
             200 to """{"files":[{"id":"abc","modifiedTime":"2026-12-19T10:00:00Z"}]}""",
@@ -484,6 +539,23 @@ class PanelTest {
         assertEquals(before, graph.money.entries.first().size)
         assertTrue(graph.money.repeats.first().isEmpty())
         assertEquals(0, graph.money.catchUp())
+    }
+
+    /** "I gave 5000, and add 100 every day": the 5000 goes in once, then the repeat adds 100s. */
+    @Test
+    fun repeatWithAStartingAmount(): Unit = runBlocking {
+        panel(null, PanelScreen.MoneyEdit(person = "Meera"), private = unlocked)
+        compose.onNodeWithText("Daily").performClick()
+        compose.onNodeWithContentDescription("Starting amount (added once)").performTextInput("5000")
+        compose.onNodeWithContentDescription("Add each time").performTextInput("100")
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/37_money_start_and_repeat.png")
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.waitUntil(5_000) { runBlocking { graph.money.repeats.first() }.isNotEmpty() }
+        val kabir = graph.money.entries.first().filter { it.person == "Meera" }
+        // Today's start (5000) plus today's first daily 100.
+        assertEquals(500000L + 10000L, kabir.sumOf { it.amountMinor })
+        assertEquals(10000L, graph.money.repeats.first().single().amountMinor)
     }
 
     /** A repeat and what it added come back from a backup, and don't run twice. */

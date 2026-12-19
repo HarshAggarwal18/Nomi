@@ -196,9 +196,13 @@ class SettingsStore(context: Context) {
  * The unfinished thought in the typing box. Saved as you type, so closing the panel, switching
  * apps or a crash never loses a word. A private draft is only shown again after unlocking.
  */
-class DraftStore(context: Context) {
+class DraftStore(context: Context, private val vault: Vault? = null) {
     private val prefs = context.getSharedPreferences("nomi_draft", Context.MODE_PRIVATE)
-    private val _text = MutableStateFlow(prefs.getString("text", "") ?: "")
+    // Kept encrypted (from 0.8.0). A plain draft from before is read once, then saved encrypted.
+    private val _text = MutableStateFlow(
+        prefs.getString("sealed", null)?.let { vault?.open(it) }
+            ?: prefs.getString("text", "").orEmpty()
+    )
     val text: StateFlow<String> = _text.asStateFlow()
     val isPrivate: Boolean get() = prefs.getBoolean("private", false)
     /** The draft right now, for reading once when the typing box opens. */
@@ -207,7 +211,14 @@ class DraftStore(context: Context) {
     fun save(text: String, isPrivate: Boolean = false) {
         _text.value = text
         prefs.edit {
-            putString("text", text)
+            val v = vault
+            if (v != null && text.isNotEmpty()) {
+                putString("sealed", v.seal(text))
+                remove("text")
+            } else {
+                remove("sealed")
+                putString("text", if (v != null) "" else text)
+            }
             putBoolean("private", isPrivate && text.isNotEmpty())
         }
     }

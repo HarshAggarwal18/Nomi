@@ -52,14 +52,16 @@ class NomiApp : Application() {
 /** Everything the app shares, built once. Small enough that no DI library is needed. */
 class AppGraph(context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val db = NomiDatabase.create(context)
+    /** Nomi's keys: the database's, the draft's and the backup password's. */
+    val vault = io.github.harshaggarwal18.nomi.data.Vault(context)
+    val db = NomiDatabase.create(context, vault = vault)
     val reminders = ReminderScheduler(context)
     val repo = ThoughtRepository(db.thoughts(), reminders)
     val money = MoneyRepository(db)
     val settings = SettingsStore(context)
-    val backup = Backup(context, db, settings, repo)
+    val backup = Backup(context, db, settings, repo, vault)
     val google = GoogleBackup(context, db, settings, backup)
-    val drafts = DraftStore(context)
+    val drafts = DraftStore(context, vault).also { it.save(it.current, it.isPrivate) } // re-saves an old plain draft encrypted
     val events = AppEvents()
     val summaries = Summaries(context, repo, settings, scope)
 

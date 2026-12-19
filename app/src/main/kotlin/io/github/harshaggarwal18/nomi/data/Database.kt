@@ -190,9 +190,83 @@ abstract class NomiDatabase : RoomDatabase() {
     abstract fun repeats(): MoneyRepeatDao
 
     companion object {
-        /** [name] is only changed by tests, so they never touch the database the app itself has open. */
-        fun create(context: Context, name: String = "nomi.db"): NomiDatabase =
-            Room.databaseBuilder(context, NomiDatabase::class.java, name).build()
+        /**
+         * The app's database. With a [vault] it is encrypted with SQLCipher (AES-256), using the
+         * vault's key; a database from before 0.8.0 is encrypted in place the first time.
+         * [name] is only changed by tests, so they never touch the database the app has open.
+         */
+        fun create(context: Context, name: String = "nomi.db", vault: Vault? = null): NomiDatabase {
+            val builder = Room.databaseBuilder(context, NomiDatabase::class.java, name)
+            // The JVM test machine has no SQLCipher library; tests use plain SQLite.
+            if (vault == null || android.os.Build.FINGERPRINT == "robolectric") return builder.build()
+            System.loadLibrary("sqlcipher")
+            val file = context.getDatabasePath(name)
+            if (vault.databaseKeyLost()) {
+                // The phone's Keystore was reset, so this database can never be opened again.
+                // Keep it aside rather than crash; backups bring the data back.
+                setAside(file)
+                vault.forgetDatabaseKey()
+            }
+            val passphrase = rawKey(vault.databaseKey())
+            if (isPlain(file)) {
+                // One-time move to the encrypted form. If it fails, keep using the plain file this
+                // time (nothing is lost) and try again on the next start.
+                val moved = runCatching { encryptInPlace(file, passphrase) }
+                    .onFailure { android.util.Log.w("Nomi", "Couldn't encrypt the database yet", it) }
+                    .isSuccess
+                if (!moved) return builder.build()
+            } else if (file.exists() && !opens(file, passphrase)) {
+                setAside(file)
+            }
+            // Keep the key in memory (third argument false) so Room can reopen the database.
+            return builder.openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(passphrase, null, false)).build()
+        }
+
+        /** SQLCipher's form for a raw 256-bit key, so no slow password stretching is needed. */
+        private fun rawKey(key: ByteArray): ByteArray =
+            ("x'" + key.joinToString("") { "%02X".format(it) } + "'").toByteArray()
+
+        private fun isPlain(file: java.io.File): Boolean {
+            if (!file.exists() || file.length() < 16) return false
+            val head = ByteArray(16)
+            file.inputStream().use { it.read(head) }
+            return String(head, Charsets.US_ASCII) == "SQLite format 3\u0000"
+        }
+
+        private fun opens(file: java.io.File, passphrase: ByteArray): Boolean = runCatching {
+            net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
+                file.path, passphrase, null, net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READONLY, null, null,
+            ).use { db -> db.rawQuery("SELECT count(*) FROM sqlite_master", null).use { it.moveToFirst() } }
+        }.getOrDefault(false)
+
+        /** Copies a plain database into an encrypted one (with its schema version), then swaps them. */
+        private fun encryptInPlace(file: java.io.File, passphrase: ByteArray) {
+            val tmp = java.io.File(file.path + ".encrypting")
+            listOf("", "-wal", "-shm", "-journal").forEach { java.io.File(tmp.path + it).delete() }
+            val plain = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
+                file.path, "", null, net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE, null,
+            )
+            plain.use { db ->
+                // Fold any recent writes into the main file first, so nothing lives only in the WAL.
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+                val version = db.version
+                db.execSQL("ATTACH DATABASE ? AS encrypted KEY ?", arrayOf<Any>(tmp.path, String(passphrase)))
+                db.rawQuery("SELECT sqlcipher_export('encrypted')", null).use { it.moveToFirst() }
+                db.execSQL("PRAGMA encrypted.user_version = $version")
+                db.execSQL("DETACH DATABASE encrypted")
+            }
+            // Everything from the WAL is in the copy now. Replace the plain file in one step, so a
+            // crash leaves either the full plain file (tried again next start) or the encrypted one.
+            listOf("-wal", "-shm", "-journal").forEach { java.io.File(file.path + it).delete() }
+            check(tmp.renameTo(file)) { "Could not swap in the encrypted database" }
+            check(!isPlain(file)) { "The database is still plain" }
+        }
+
+        private fun setAside(file: java.io.File) {
+            if (!file.exists()) return
+            val stamp = System.currentTimeMillis()
+            listOf("", "-wal", "-shm", "-journal").forEach { java.io.File(file.path + it).renameTo(java.io.File(file.path + ".unreadable-$stamp$it")) }
+        }
     }
 }
 

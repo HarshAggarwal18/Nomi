@@ -64,12 +64,34 @@ object Palette {
         placeholder = Color(0xFFF3DDE5),
     )
 
+    /**
+     * The boy Nomi's blues, taken from his cap (#6090C0 to #B0D0F0) and his icon background
+     * (#D0E0F0), with a mint accent for "later" so it isn't all one blue. The main button is
+     * cap blue instead of the Classic yellow. Cocoa text on [PaletteColors.star] is about 9:1,
+     * the deep-blue links on white about 7:1.
+     */
+    val blue = PaletteColors(
+        sky = Color(0xFFD5E8FB),
+        mist = Color(0xFFF2F8FF),
+        segment = Color(0xFFD4E3F7),
+        star = Color(0xFF8CC4EE),
+        caramel = Color(0xFF2C5C9C),
+        laterBg = Color(0xFFDDF3EC),
+        laterInk = Color(0xFF1D6650),
+        line = Color(0xFFE6EFF9),
+        placeholder = Color(0xFFDFE9F5),
+    )
+
     // Compose state, so every screen recolours when the avatar changes.
     var current by mutableStateOf(sky)
         private set
 
     fun use(avatar: Avatar) {
-        val next = if (avatar == Avatar.PONI) pink else sky
+        val next = when (avatar) {
+            Avatar.PONI -> pink
+            Avatar.NOMI -> blue
+            Avatar.CLASSIC -> sky
+        }
         if (current !== next) current = next
     }
 }

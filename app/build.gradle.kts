@@ -21,8 +21,10 @@ android {
         applicationId = "io.github.harshaggarwal18.nomi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.8.0"
+        // SQLCipher brings a native library per CPU type; phones are ARM, so only those are kept.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     // Release signing comes from environment variables, so no key is ever stored in the repo.
@@ -79,6 +81,7 @@ dependencies {
     implementation(libs.play.services.auth)
     implementation(libs.androidx.work)
     implementation(libs.mlkit.genai.summarization)
+    implementation(libs.sqlcipher.android)
     implementation(project(":core"))
 
     implementation(libs.androidx.core.ktx)

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android's own backup (Android 11 and older). "." takes every database file, including the
-  write-ahead log (nomi.db-wal) that holds the newest changes; nomi.db alone could miss them.
+  Android's own backup (Android 11 and older). From 0.8.0 the database is encrypted with a key
+  that never leaves this phone, so a copy of it elsewhere could never be opened: it is left out,
+  and so is the (encrypted) unsent draft. Your data travels through Nomi's own backups instead,
+  locked with your backup password. Settings still come along.
 -->
 <full-backup-content>
-    <include domain="database" path="." />
     <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="nomi_draft.xml" />
 </full-backup-content>
