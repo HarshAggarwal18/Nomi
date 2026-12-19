@@ -40,10 +40,18 @@ jobs:
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          HAS_SIGNING_KEY: ${{ secrets.NOMI_SIGNING_PASSWORD != '' || secrets.NOMI_KEYSTORE_BASE64 != '' }}
         run: |
           version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           tag="v$version"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          test_build=$(gh release view "$tag" --json isPrerelease --jq .isPrerelease 2>/dev/null || echo none)
+          if [ "$test_build" = "true" ] && [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$HAS_SIGNING_KEY" = "true" ]; then
+            # Started by hand after adding the signing secret: replace the test build with a
+            # properly signed one of the same version.
+            echo "Replacing test build $tag with a signed release."
+            gh release delete "$tag" --cleanup-tag --yes
+          fi
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release $tag already exists, nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
