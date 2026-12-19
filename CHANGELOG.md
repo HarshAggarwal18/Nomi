@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.3.0 (2026-12-19)
+
+Big phones, Money, sharing, and updates that keep your data.
+
+**Updates and your data**
+- Releases are now signed with one permanent key, so from 0.3.0 on every update installs over the last one and keeps everything. 0.2.0 was signed with a temporary key, so this is the last time you have to uninstall first (which removes what you saved in 0.2.0).
+- **Backup file.** Settings › Never lose a thought › Keep a backup file. Pick a folder (Documents, Drive…) and Nomi keeps one file there up to date. That folder survives uninstalling. After reinstalling, tap "I have a Nomi backup file" on the welcome screen, or Restore in settings. Restoring twice never adds anything twice. You choose whether private thoughts go in the file (it is plain text).
+- Android's own device backup now includes the whole database, not just part of it.
+
+**Money: who owes whom**
+- Tap the wallet at the bottom of the list. Add "I gave" or "I got", a person, an amount, a date and a short note.
+- Nomi sums it up: what you'll get and what you owe in total, and each person's balance with their history. "Settle up" clears a person in one tap, with Undo.
+- Lock Money with your fingerprint, face or screen lock. Turning the lock off asks for your fingerprint first.
+
+**Big phones and one hand**
+- The big Nomi now sits on top of the panel. Tap it to close; hold it to fit the panel to your thumb: height, width and hand, with a thumb-reach guide.
+- Push Nomi into the edge of the screen and it docks, peeking with one eye. Tap to bring it back.
+
+**Quick note**
+- Shaking Nomi opens a small thinking note above the keyboard instead of the whole list. The arrow opens the full list, keeping your words.
+- Share text from any app to Nomi and it lands in a note, saying which app it came from.
+
+**Drag a task**
+- Hold a task for a moment to pick it up. Drop it on the big Nomi to finish it (Nomi eats it), or drag it down onto Tonight, Tomorrow or Weekend to put it off. Both can be undone.
+- Hold and let go without moving to pick tasks, then share them, mark them done or delete them together.
+
+**Share with a friend**
+- Picked thoughts are shared as a link. Opening it in Nomi shows them first; your friend chooses which to add. They are copies: nothing syncs back, and private thoughts can never be shared.
+- Without Nomi, the link opens a small page that shows the list and links to the download. The thoughts travel inside the link after the "#", so no server ever receives them.
+
+**Also**
+- A "How to use" card in the app: one line per gesture.
+
+**Known limits**
+- Not yet tested on a real phone: docking, dragging, the Money lock and the backup folder were checked only by automated tests.
+- Links open straight in Nomi only after you allow it once: Android settings › Apps › Nomi › Open by default › add the link. Until then, the web page offers "Open in Nomi".
+
 ## 0.2.0 (2026-12-19)
 
 One-hand use, private thoughts and talking to Nomi.

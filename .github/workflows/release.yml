@@ -25,6 +25,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history, so a newly made signing key can be committed on top of main.
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -58,23 +61,33 @@ jobs:
       - name: Load the signing key
         if: steps.version.outputs.skip != 'true'
         env:
-          KEYSTORE_BASE64: ${{ secrets.NOMI_KEYSTORE_BASE64 }}
+          NOMI_KEYSTORE_BASE64: ${{ secrets.NOMI_KEYSTORE_BASE64 }}
+          NOMI_SIGNING_PASSWORD: ${{ secrets.NOMI_SIGNING_PASSWORD }}
+        run: .github/scripts/signing-key.sh
+
+      # The first release with NOMI_SIGNING_PASSWORD makes the key. Its encrypted copy is saved to
+      # main before anything is published, so a release never uses a key that was not kept.
+      - name: Keep the new encrypted signing key
+        if: steps.version.outputs.skip != 'true' && env.NEW_SIGNING_KEY == 'true'
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nomi-release.jks"
-            echo "NOMI_KEYSTORE_FILE=$RUNNER_TEMP/nomi-release.jks" >> "$GITHUB_ENV"
-            echo "SIGNED_WITH=release" >> "$GITHUB_ENV"
-          else
-            echo "::warning::No NOMI_KEYSTORE_BASE64 secret, so this APK is signed with a temporary debug key."
-            echo "SIGNED_WITH=debug" >> "$GITHUB_ENV"
-          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add signing/release.jks.enc
+          git commit -m "Keep the encrypted release signing key [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then exit 0; fi
+            sleep $((attempt * 5))
+            git pull --rebase origin main
+          done
+          echo "::error::Could not save the new signing key to main, so nothing was released."
+          exit 1
 
       - name: Build the release APK
         if: steps.version.outputs.skip != 'true'
         env:
-          NOMI_KEYSTORE_PASSWORD: ${{ secrets.NOMI_KEYSTORE_PASSWORD }}
-          NOMI_KEY_ALIAS: ${{ secrets.NOMI_KEY_ALIAS }}
-          NOMI_KEY_PASSWORD: ${{ secrets.NOMI_KEY_PASSWORD }}
+          NOMI_KEYSTORE_PASSWORD: ${{ secrets.NOMI_KEYSTORE_PASSWORD || secrets.NOMI_SIGNING_PASSWORD }}
+          NOMI_KEY_ALIAS: ${{ secrets.NOMI_KEY_ALIAS || 'nomi' }}
+          NOMI_KEY_PASSWORD: ${{ secrets.NOMI_KEY_PASSWORD || secrets.NOMI_SIGNING_PASSWORD }}
         run: ./gradlew assembleRelease
 
       - name: Write the release notes
@@ -85,7 +98,7 @@ jobs:
           # The section of CHANGELOG.md for this version, without its heading.
           awk -v v="${TAG#v}" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
           if [ "$SIGNED_WITH" = debug ]; then
-            printf '\n> **Test build.** This APK is signed with a temporary key. If an earlier Nomi is installed, uninstall it first.\n' >> notes.md
+            printf '\n> **Test build.** This APK is signed with a temporary key, so it cannot update an earlier install: uninstall Nomi first.\n' >> notes.md
           fi
           cat notes.md
 

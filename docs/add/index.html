@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Thoughts from a friend's Nomi</title>
+<!-- Everything happens in this page. The thoughts travel in the part of the link after "#",
+     which browsers never send to a server, so GitHub never sees them. -->
+<style>
+  :root {
+    --sky: #CFE8FA; --mist: #EEF6FC; --white: #FFFFFF; --star: #FFC83A;
+    --cocoa: #3B2A20; --body: #5A4638; --muted: #7C6A5D; --caramel: #A0612A;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--sky); color: var(--cocoa);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; justify-content: center; padding: 28px 16px 40px;
+  }
+  main { width: 100%; max-width: 440px; }
+  .cloud {
+    width: 92px; height: 64px; margin: 0 auto 10px; position: relative;
+    background: var(--white); border-radius: 40px; box-shadow: 0 6px 0 rgba(59,42,32,.08);
+  }
+  .cloud::before, .cloud::after { content: ""; position: absolute; background: var(--white); border-radius: 50%; }
+  .cloud::before { width: 46px; height: 46px; left: 12px; top: -20px; }
+  .cloud::after  { width: 36px; height: 36px; right: 12px; top: -12px; }
+  .eye { position: absolute; top: 26px; width: 7px; height: 10px; background: var(--cocoa); border-radius: 4px; z-index: 1; }
+  .eye.l { left: 34px; } .eye.r { right: 34px; }
+  h1 { font-size: 24px; text-align: center; margin: 6px 0 4px; }
+  .sub { text-align: center; color: var(--body); margin: 0 0 18px; }
+  .card { background: var(--white); border-radius: 24px; padding: 8px 18px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 12px 0; border-bottom: 1px solid var(--mist); display: flex; gap: 12px; }
+  li:last-child { border-bottom: 0; }
+  .dot { flex: none; width: 18px; height: 18px; margin-top: 3px; border-radius: 50%; border: 2px solid var(--caramel); }
+  .dot.kind-note { border-radius: 5px; border-color: var(--muted); }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .when { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .actions { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+  a.button {
+    display: block; text-align: center; text-decoration: none; font-weight: 700;
+    padding: 15px 18px; border-radius: 18px; min-height: 48px;
+  }
+  .primary { background: var(--star); color: var(--cocoa); box-shadow: 0 4px 0 #D9A21F; }
+  .secondary { background: var(--white); color: var(--caramel); }
+  .foot { font-size: 13px; color: var(--body); text-align: center; margin-top: 14px; }
+  .error { text-align: center; padding: 18px 0; }
+  a:focus-visible { outline: 3px solid var(--cocoa); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="cloud" aria-hidden="true"><span class="eye l"></span><span class="eye r"></span></div>
+  <h1 id="title">Thoughts from a friend</h1>
+  <p class="sub" id="sub">Sent from their Nomi.</p>
+  <div class="card"><ul id="list"></ul><p class="error" id="error" hidden></p></div>
+  <div class="actions">
+    <a class="button primary" id="open" href="#" hidden>Open in Nomi</a>
+    <a class="button secondary" href="https://github.com/HarshAggarwal18/Nomi/releases/latest">Get Nomi for Android (free, open source)</a>
+  </div>
+  <p class="foot">Nothing is added until you choose which ones to keep. They're copies: nothing syncs back.</p>
+</main>
+<script>
+(async () => {
+  const PACKAGE = "io.github.harshaggarwal18.nomi";
+  const RELEASES = "https://github.com/HarshAggarwal18/Nomi/releases/latest";
+  const list = document.getElementById("list");
+  const error = document.getElementById("error");
+  const fail = (text) => { error.textContent = text; error.hidden = false; };
+
+  const payload = decodeURIComponent(location.hash.slice(1)).trim();
+  if (!/^1\.[A-Za-z0-9_-]+$/.test(payload)) return fail("This link has no thoughts in it. Ask your friend to share it again.");
+
+  // Open in Nomi: an Android intent link straight to the app, falling back to the download.
+  const open = document.getElementById("open");
+  open.href = "intent://add?d=" + payload + "#Intent;scheme=nomi;package=" + PACKAGE +
+              ";S.browser_fallback_url=" + encodeURIComponent(RELEASES) + ";end";
+  open.hidden = !/Android/i.test(navigator.userAgent);
+
+  let data;
+  try {
+    const b64 = payload.slice(2).replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b64 + "===".slice((b64.length + 3) % 4)), c => c.charCodeAt(0));
+    if (typeof DecompressionStream === "undefined") throw new Error("old browser");
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    data = JSON.parse(await new Response(stream).text());
+  } catch (e) {
+    return fail(e.message === "old browser"
+      ? "This browser can't show the list, but Nomi can still open the link."
+      : "This link didn't open. Ask your friend to share it again.");
+  }
+  const items = (data && data.v === 1 && Array.isArray(data.t)) ? data.t.slice(0, 10) : [];
+  if (!items.length) return fail("This link didn't open. Ask your friend to share it again.");
+
+  document.getElementById("title").textContent =
+    items.length === 1 ? "A thought from a friend" : items.length + " thoughts from a friend";
+
+  for (const t of items) {
+    const li = document.createElement("li");
+    const dot = document.createElement("span");
+    dot.className = "dot" + (t.k === "N" ? " kind-note" : "");
+    dot.setAttribute("aria-hidden", "true");
+    const body = document.createElement("div");
+    const text = document.createElement("span");
+    text.className = "text";
+    text.textContent = String(t.x || "").slice(0, 500); // text only, never HTML
+    body.appendChild(text);
+    if (typeof t.r === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t.r)) {
+      const when = new Date(t.r);
+      if (!isNaN(when)) {
+        const w = document.createElement("span");
+        w.className = "when";
+        w.textContent = "Reminder: " + when.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+        body.appendChild(w);
+      }
+    }
+    li.append(dot, body);
+    list.appendChild(li);
+  }
+})();
+</script>
+</body>
+</html>

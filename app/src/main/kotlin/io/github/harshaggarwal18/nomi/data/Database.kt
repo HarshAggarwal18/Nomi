@@ -15,9 +15,12 @@ import androidx.room.RoomDatabase
 import androidx.room.Update
 import io.github.harshaggarwal18.nomi.core.Flavour
 import io.github.harshaggarwal18.nomi.core.Kind
+import io.github.harshaggarwal18.nomi.core.MoneyEntry
+import io.github.harshaggarwal18.nomi.core.MoneyWay
 import io.github.harshaggarwal18.nomi.core.Thought
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -47,6 +50,10 @@ interface ThoughtDao {
 
     @Query("SELECT * FROM thoughts WHERE id = :id")
     suspend fun get(id: Long): ThoughtEntity?
+
+    /** Every row, deleted ones included: for the backup file. */
+    @Query("SELECT * FROM thoughts ORDER BY createdAt")
+    suspend fun all(): List<ThoughtEntity>
 
     @Insert
     suspend fun insert(entity: ThoughtEntity): Long
@@ -78,14 +85,49 @@ interface ThoughtDao {
     suspend fun purgeDeletedBefore(cutoff: Long): Int
 }
 
+/** Money that changed hands with someone. Added in version 3. [date] is an epoch day. */
+@Entity(tableName = "money", indices = [Index("person")])
+data class MoneyEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val person: String,
+    val amountMinor: Long,
+    val way: String,
+    val date: Long,
+    val note: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Dao
+interface MoneyDao {
+    @Query("SELECT * FROM money ORDER BY date DESC, createdAt DESC")
+    fun observe(): Flow<List<MoneyEntity>>
+
+    @Query("SELECT * FROM money ORDER BY createdAt")
+    suspend fun all(): List<MoneyEntity>
+
+    @Query("SELECT * FROM money WHERE id = :id")
+    suspend fun get(id: Long): MoneyEntity?
+
+    @Insert
+    suspend fun insert(entity: MoneyEntity): Long
+
+    @Update
+    suspend fun update(entity: MoneyEntity)
+
+    @Query("DELETE FROM money WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
 @Database(
-    entities = [ThoughtEntity::class],
-    version = 2,
+    entities = [ThoughtEntity::class, MoneyEntity::class],
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class NomiDatabase : RoomDatabase() {
     abstract fun thoughts(): ThoughtDao
+    abstract fun money(): MoneyDao
 
     companion object {
         fun create(context: Context): NomiDatabase =
@@ -108,4 +150,14 @@ fun ThoughtEntity.toThought(): Thought = Thought(
     doneAt = doneAt?.toLocal(),
     deletedAt = deletedAt?.toLocal(),
     isPrivate = isPrivate,
+)
+
+fun MoneyEntity.toEntry(): MoneyEntry = MoneyEntry(
+    id = id,
+    person = person,
+    amountMinor = amountMinor,
+    way = if (way == MoneyWay.GOT.name) MoneyWay.GOT else MoneyWay.GAVE,
+    date = LocalDate.ofEpochDay(date),
+    note = note,
+    createdAt = createdAt.toLocal(),
 )

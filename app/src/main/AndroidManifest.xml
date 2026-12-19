@@ -48,6 +48,41 @@
             </intent-filter>
         </activity>
 
+        <!--
+          The one entry point for other apps: Nomi share links (opened from a chat, or by
+          "Open in Nomi" on the web page) and text shared to Nomi. It passes them on to the
+          panel, which stays private to the app.
+        -->
+        <activity
+            android:name=".share.LinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:label="@string/share_to_nomi"
+            android:theme="@android:style/Theme.NoDisplay">
+            <!-- Not auto-verified: Android can only verify a whole domain, and this site is a
+                 project page. People allow it once in Settings › Open by default instead. -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="harshaggarwal18.github.io" />
+                <data android:pathPrefix="/Nomi/add" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nomi" android:host="add" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- The panel: list, typing and talking, in a see-through window over whatever app you were in. -->
         <activity
             android:name=".panel.PanelActivity"

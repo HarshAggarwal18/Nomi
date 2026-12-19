@@ -6,7 +6,7 @@
     <string name="channel_reminders">Reminders</string>
     <string name="channel_reminders_desc">Nudges when a task is due.</string>
     <string name="bubble_notification_title">Nomi is floating</string>
-    <string name="bubble_notification_text">Tap Nomi for your list. Shake it to type. Hold it to talk.</string>
+    <string name="bubble_notification_text">Tap Nomi for your list. Shake it for a quick note. Hold it to talk.</string>
     <string name="action_hide">Hide</string>
     <string name="action_open_list">Open list</string>
     <string name="action_done">Done</string>
@@ -14,4 +14,5 @@
     <string name="reminder_title">Nomi: time for this</string>
     <string name="reminder_private_title">Nomi: a private reminder</string>
     <string name="reminder_private_text">Open Nomi and unlock to see it.</string>
+    <string name="share_to_nomi">Add to Nomi</string>
 </resources>

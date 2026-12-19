@@ -12,6 +12,10 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +84,44 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    // Backup: a folder kept up to date, a file to restore from, a one-off copy.
+    private val pickBackupFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+        graph.settings.current.backupFolder?.takeIf { it != uri.toString() }?.let { old ->
+            runCatching { contentResolver.releasePersistableUriPermission(old.toUri(), flags) }
+        }
+        graph.settings.update { it.copy(backupFolder = uri.toString()) }
+        lifecycleScope.launch {
+            val ok = graph.backup.writeNow(force = true)
+            toast(if (ok) "Backed up. Nomi keeps this file up to date." else "Nomi can't write to that folder. Try another, such as Documents.")
+        }
+    }
+
+    private val pickRestoreFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            runCatching { graph.backup.restore(uri) }
+                .onSuccess { r ->
+                    val done = if (r.thoughts + r.money == 0) "Everything in that file is already here."
+                    else "Restored ${r.thoughts} ${if (r.thoughts == 1) "thought" else "thoughts"} and ${r.money} money ${if (r.money == 1) "entry" else "entries"}."
+                    // After a reinstall the folder is forgotten: say how to keep backing up.
+                    toast(if (graph.settings.current.backupFolder == null) "$done Choose a backup folder in settings to keep it up to date." else done)
+                }
+                .onFailure { toast("That file isn't a Nomi backup, or it can't be read.") }
+        }
+    }
+
+    private val saveBackupCopy = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            toast(if (graph.backup.saveCopy(uri)) "Saved a copy." else "Couldn't save there.")
+        }
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
     private val permissionRequest = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         access = readAccess()
     }
@@ -132,6 +174,20 @@ class MainActivity : ComponentActivity() {
         openSource = {
             go(Intent(Intent.ACTION_VIEW, "https://github.com/HarshAggarwal18/Nomi".toUri()))
         },
+        openMoney = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.moneyIntent(this)) },
+        unlockMoney = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.moneyIntent(this, turnOffLock = true)) },
+        panelSize = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.resizeIntent(this)) },
+        chooseBackupFolder = { runCatching { pickBackupFolder.launch(null) } },
+        restoreBackup = { runCatching { pickRestoreFile.launch(arrayOf("application/json", "application/octet-stream", "text/*")) } },
+        saveBackupCopy = { runCatching { saveBackupCopy.launch("Nomi backup ${java.time.LocalDate.now()}.json") } },
+        stopBackup = {
+            graph.settings.current.backupFolder?.let { old ->
+                runCatching {
+                    contentResolver.releasePersistableUriPermission(old.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+            }
+            graph.settings.update { it.copy(backupFolder = null) }
+        },
     )
 
     /** Opens a system page or link. Some phones lack a page; then nothing happens instead of a crash. */
@@ -154,4 +210,11 @@ class AccessActions(
     val openList: () -> Unit,
     val openSource: () -> Unit,
     val mic: () -> Unit = {},
+    val openMoney: () -> Unit = {},
+    val unlockMoney: () -> Unit = {},
+    val panelSize: () -> Unit = {},
+    val chooseBackupFolder: () -> Unit = {},
+    val restoreBackup: () -> Unit = {},
+    val saveBackupCopy: () -> Unit = {},
+    val stopBackup: () -> Unit = {},
 )

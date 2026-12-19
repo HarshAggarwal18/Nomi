@@ -26,7 +26,24 @@ data class NomiSettings(
     val bubbleSize: BubbleSize = BubbleSize.M,
     val motion: Motion = Motion.CALM,
     val followBatterySaver: Boolean = true,
-)
+    /** Share of the screen's height the open panel takes, from [PANEL_HEIGHT_MIN] to [PANEL_HEIGHT_MAX]. */
+    val panelHeight: Float = 0.7f,
+    /** Share of the screen's width; below 1 the panel hugs the [hand] side, for big phones. */
+    val panelWidth: Float = 1f,
+    /** Money opens only after fingerprint, face or screen lock. */
+    val moneyLocked: Boolean = false,
+    /** A folder the person picked (a tree URI) where Nomi keeps "Nomi backup.json" up to date. */
+    val backupFolder: String? = null,
+    /** Whether private thoughts go into the backup file. The file is not encrypted. */
+    val backupPrivate: Boolean = true,
+) {
+    companion object {
+        const val PANEL_HEIGHT_MIN = 0.5f
+        const val PANEL_HEIGHT_MAX = 0.9f
+        const val PANEL_WIDTH_MIN = 0.72f
+        const val PANEL_WIDTH_MAX = 1f
+    }
+}
 
 /** App settings in SharedPreferences, exposed as a [StateFlow] so screens update live. */
 class SettingsStore(context: Context) {
@@ -54,6 +71,11 @@ class SettingsStore(context: Context) {
             putString("bubbleSize", next.bubbleSize.name)
             putString("motion", next.motion.name)
             putBoolean("followBatterySaver", next.followBatterySaver)
+            putFloat("panelHeight", next.panelHeight.coerceIn(NomiSettings.PANEL_HEIGHT_MIN, NomiSettings.PANEL_HEIGHT_MAX))
+            putFloat("panelWidth", next.panelWidth.coerceIn(NomiSettings.PANEL_WIDTH_MIN, NomiSettings.PANEL_WIDTH_MAX))
+            putBoolean("moneyLocked", next.moneyLocked)
+            putString("backupFolder", next.backupFolder)
+            putBoolean("backupPrivate", next.backupPrivate)
         }
         _state.value = next
     }
@@ -66,6 +88,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt("bubbleY", -1)
         set(v) = prefs.edit { putInt("bubbleY", v) }
 
+    /** Whether Nomi was pushed into the edge to peek: 0 no, -1 the left edge, 1 the right edge. */
+    var dockedSide: Int
+        get() = prefs.getInt("dockedSide", 0)
+        set(v) = prefs.edit { putInt("dockedSide", v) }
+
+    /** The "Nomi is resting at the edge" tip shows only once. */
+    var dockTipShown: Boolean
+        get() = prefs.getBoolean("dockTipShown", false)
+        set(v) = prefs.edit { putBoolean("dockTipShown", v) }
+
     private fun read() = NomiSettings(
         onboarded = prefs.getBoolean("onboarded", false),
         bubbleOn = prefs.getBoolean("bubbleOn", false),
@@ -75,6 +107,11 @@ class SettingsStore(context: Context) {
         bubbleSize = enumOr(prefs.getString("bubbleSize", null), BubbleSize.M),
         motion = enumOr(prefs.getString("motion", null), Motion.CALM),
         followBatterySaver = prefs.getBoolean("followBatterySaver", true),
+        panelHeight = prefs.getFloat("panelHeight", 0.7f).coerceIn(NomiSettings.PANEL_HEIGHT_MIN, NomiSettings.PANEL_HEIGHT_MAX),
+        panelWidth = prefs.getFloat("panelWidth", 1f).coerceIn(NomiSettings.PANEL_WIDTH_MIN, NomiSettings.PANEL_WIDTH_MAX),
+        moneyLocked = prefs.getBoolean("moneyLocked", false),
+        backupFolder = prefs.getString("backupFolder", null),
+        backupPrivate = prefs.getBoolean("backupPrivate", true),
     )
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, fallback: T): T =

@@ -75,11 +75,22 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import io.github.harshaggarwal18.nomi.core.Board
+import io.github.harshaggarwal18.nomi.core.Flavour
+import io.github.harshaggarwal18.nomi.core.Group
+import io.github.harshaggarwal18.nomi.core.Kind
+import io.github.harshaggarwal18.nomi.core.Moment
+import io.github.harshaggarwal18.nomi.core.PutOff
+import io.github.harshaggarwal18.nomi.core.PutOffChoice
+import io.github.harshaggarwal18.nomi.core.ShareCodec
+import io.github.harshaggarwal18.nomi.core.SharedThought
 import io.github.harshaggarwal18.nomi.core.Thought
 import io.github.harshaggarwal18.nomi.data.Hand
 import io.github.harshaggarwal18.nomi.data.ListView
+import io.github.harshaggarwal18.nomi.data.NomiSettings
 import io.github.harshaggarwal18.nomi.graph
 import io.github.harshaggarwal18.nomi.ui.Nomi
+import io.github.harshaggarwal18.nomi.ui.NomiArt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -92,6 +103,15 @@ sealed interface PanelScreen {
     data class Item(val id: Long) : PanelScreen
     /** Nomi is being held: listen, then save what was said. */
     data object Voice : PanelScreen
+    /** Shake: a small thinking note above the keyboard. [from] names the app the words came from. */
+    data class Note(val from: String? = null) : PanelScreen
+    /** Fit the panel to your thumb: height, width and hand, tried out live. */
+    data object Resize : PanelScreen
+    /** Thoughts a friend shared by link, to pick from. */
+    data class Incoming(val payload: String) : PanelScreen
+    data object Money : PanelScreen
+    data class MoneyPerson(val name: String) : PanelScreen
+    data class MoneyEdit(val id: Long? = null, val person: String? = null, val back: PanelScreen = Money) : PanelScreen
 }
 
 /** Whether private thoughts can be read right now, and how to unlock them. */
@@ -118,10 +138,13 @@ class PanelEnv(
     val hand: Hand = Hand.RIGHT,
 )
 
+/** A short message at the bottom of the panel, with Undo (or another action). */
+class Notice(val text: String, val action: String? = "Undo", val run: (suspend () -> Unit)? = null)
+
 /**
- * The panel is a sheet that rises from the bottom of the screen, where the thumb is.
- * Drag its top edge up for more room, down to close. Tapping above it, pressing back or
- * tapping Nomi also closes it. Anything typed is kept as a draft.
+ * The panel is a sheet that rises from the bottom of the screen, where the thumb is, with
+ * the big Nomi perched on top. Drag its top edge up for more room, down to close. Tapping
+ * above it, tapping either Nomi or pressing back also closes it. Anything typed is kept.
  */
 @Composable
 fun PanelRoot(
@@ -133,6 +156,7 @@ fun PanelRoot(
     voice: Voice,
     onStartVoice: () -> Unit,
     closeAfterSave: Boolean,
+    onShare: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val graph = context.graph
@@ -150,12 +174,12 @@ fun PanelRoot(
         }
     }
 
-    // A deleted thought can be brought back for a few seconds.
-    var undoDelete by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(undoDelete) {
-        if (undoDelete != null) {
-            delay(4_000)
-            undoDelete = null
+    // Undo for the last thing done, for a few seconds.
+    var notice by remember { mutableStateOf<Notice?>(null) }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(4_500)
+            notice = null
         }
     }
 
@@ -175,36 +199,131 @@ fun PanelRoot(
     LaunchedEffect(closeSignal) { if (closeSignal > 0) close() }
 
     var expanded by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf<Set<Long>?>(null) }
+    LaunchedEffect(screen) { if (screen !is PanelScreen.List) selection = null }
+    val drag = remember { DragState() }
+    var eating by remember { mutableStateOf(false) }
+    LaunchedEffect(eating) {
+        if (eating) {
+            delay(1_400)
+            eating = false
+        }
+    }
+
+    // Resizing tries sizes out live and keeps them only on Done.
+    var tryHeight by remember { mutableFloatStateOf(settings.panelHeight) }
+    var tryWidth by remember { mutableFloatStateOf(settings.panelWidth) }
+    var tryHand by remember { mutableStateOf(settings.hand) }
+    val resizing = screen is PanelScreen.Resize
+    LaunchedEffect(resizing) {
+        if (resizing) {
+            tryHeight = settings.panelHeight
+            tryWidth = settings.panelWidth
+            tryHand = settings.hand
+            expanded = false
+        }
+    }
+
     val back: () -> Unit = {
         when {
+            drag.active -> drag.cancel()
+            selection != null -> selection = null
             screen is PanelScreen.Item -> onNavigate(PanelScreen.List())
             screen is PanelScreen.List && screen.editId != null -> onNavigate(PanelScreen.Item(screen.editId))
+            screen is PanelScreen.Resize -> onNavigate(PanelScreen.List())
+            screen is PanelScreen.MoneyEdit -> onNavigate(screen.back)
+            screen is PanelScreen.MoneyPerson -> onNavigate(PanelScreen.Money)
+            screen is PanelScreen.Money -> onNavigate(PanelScreen.List())
             else -> close()
         }
     }
     BackHandler(onBack = back)
 
+    val hand = if (resizing) tryHand else settings.hand
     val env = PanelEnv(
         now = now,
         use24h = DateFormat.is24HourFormat(context),
         thoughts = thoughts.orEmpty(),
         private = private,
-        hand = settings.hand,
+        hand = hand,
     )
+
+    fun short(t: Thought): String =
+        if (t.isPrivate) "a private " + (if (t.kind == Kind.NOTE) "note" else "task")
+        else t.text.take(26).let { if (t.text.length > 26) it.trimEnd() + "\u2026" else it }
+
+    // Dropped on Nomi: a task is done, a note is cleared away. Either can be undone.
+    fun eat(t: Thought) {
+        eating = true
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (t.kind == Kind.TASK) {
+            scope.launch { graph.repo.setDone(t.id, true) }
+            notice = Notice("Nom! Done: " + short(t)) { graph.repo.setDone(t.id, false) }
+        } else {
+            scope.launch { graph.repo.delete(t.id) }
+            notice = Notice("Nom! Cleared: " + short(t)) { graph.repo.restore(t.id) }
+        }
+    }
+
+    fun putOff(t: Thought, choice: PutOffChoice, at: LocalDateTime) {
+        val before = t.remindAt
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        scope.launch { graph.repo.setReminder(t.id, at) }
+        notice = Notice("Put off to " + putOffName(choice).lowercase().replace("in 1 hour", "an hour from now")) {
+            graph.repo.setReminder(t.id, before)
+        }
+    }
+
+    if (screen is PanelScreen.Note) {
+        NoteRoot(
+            env = env,
+            from = screen.from,
+            hidden = { hidden.value },
+            voice = voice,
+            onStartVoice = onStartVoice,
+            onClose = close,
+            onExpand = { onNavigate(PanelScreen.List(typing = true)) },
+            onSaved = {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                close()
+            },
+        )
+        return
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
         val bottom = with(density) { WindowInsets.ime.union(WindowInsets.navigationBars).getBottom(this).toDp() }
         val keyboardUp = with(density) { WindowInsets.ime.getBottom(this) } > 0
-        val room = maxHeight - top - bottom - 12.dp
-        // Listening and a single thought are as tall as their content; the list takes 70%.
-        val wrap = screen is PanelScreen.Voice || screen is PanelScreen.Item
+        val slop = with(density) { 12.dp.toPx() }
+        val screenH = maxHeight
+        val screenW = maxWidth
+
+        // The big Nomi sits on the list, money and shared-thoughts sheets.
+        val cloudPicture: Int? = when (screen) {
+            is PanelScreen.List, PanelScreen.Resize -> when {
+                eating -> NomiArt.still(Moment.EATING)
+                resizing -> NomiArt.faceWink
+                else -> listFace(env)
+            }
+            PanelScreen.Money, is PanelScreen.MoneyPerson -> NomiArt.flavour(Flavour.MONEY)
+            is PanelScreen.Incoming -> NomiArt.faceExcited
+            else -> null
+        }
+        val cloudSpace = if (cloudPicture != null) CLOUD_ABOVE else 0.dp
+        val room = maxHeight - top - bottom - 12.dp - cloudSpace
+        // Listening, one thought, a form or a shared link are as tall as their content.
+        val wrap = screen is PanelScreen.Voice || screen is PanelScreen.Item || screen is PanelScreen.MoneyEdit || screen is PanelScreen.Incoming
+        val share = if (resizing) tryHeight else settings.panelHeight
         val target: Dp = when {
-            expanded || keyboardUp -> room
-            else -> min(room, maxHeight * 0.7f)
+            (expanded && !resizing) || keyboardUp -> room
+            else -> min(room, maxHeight * share)
         }
         val height by animateDpAsState(target, spring(dampingRatio = 0.9f, stiffness = 900f), label = "sheet")
+        val widthShare = if (resizing) tryWidth else settings.panelWidth
+        val sheetWidth = maxWidth * widthShare
+        val side = if (hand == Hand.LEFT) Alignment.BottomStart else Alignment.BottomEnd
 
         // Tap above the sheet to close it.
         Box(
@@ -223,6 +342,7 @@ fun PanelRoot(
             val pulledUp = dragPx < -with(density) { 48.dp.toPx() } || velocity < -900f
             val pulledDown = dragPx > with(density) { 110.dp.toPx() } || velocity > 1400f
             when {
+                resizing -> Unit
                 pulledUp && !wrap -> {
                     if (!expanded) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                     expanded = true
@@ -270,120 +390,302 @@ fun PanelRoot(
             }
         }
 
-        Column(
+        val lift = LiftActions(
+            state = drag,
+            onStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+            onDrop = {
+                val t = drag.thought
+                val moved = drag.moved
+                val overCloud = drag.overCloud(slop)
+                val tile = drag.overTile()
+                val choices = PutOff.choices(now)
+                drag.cancel()
+                when {
+                    t == null -> Unit
+                    // Held and let go without moving: pick it for sharing.
+                    moved < slop -> if (t.isPrivate) {
+                        notice = Notice("Private thoughts stay on this phone, so they can't be picked for sharing.", action = null)
+                    } else {
+                        selection = setOf(t.id)
+                    }
+                    overCloud -> eat(t)
+                    tile != null -> choices.firstOrNull { it.first == tile }?.let { putOff(t, it.first, it.second) }
+                }
+            },
+        )
+
+        val selectActions = SelectionActions(
+            selected = selection,
+            set = { selection = it },
+            share = { ids, withTimes ->
+                val picked = env.thoughts.filter { it.id in ids && !it.isPrivate }
+                    .map { SharedThought(it.text, it.kind, it.flavour, it.remindAt) }
+                if (picked.isNotEmpty()) {
+                    val payload = ShareCodec.encode(picked, withTimes)
+                    selection = null
+                    onShare(ShareCodec.message(picked.take(ShareCodec.MAX_THOUGHTS), withTimes, ShareCodec.link(payload)))
+                }
+            },
+            done = { ids ->
+                selection = null
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                scope.launch { ids.forEach { graph.repo.setDone(it, true) } }
+                notice = Notice("${ids.size} done") { ids.forEach { graph.repo.setDone(it, false) } }
+            },
+            delete = { ids ->
+                selection = null
+                scope.launch { ids.forEach { graph.repo.delete(it) } }
+                notice = Notice("${ids.size} moved to Recently deleted") { ids.forEach { graph.repo.restore(it) } }
+            },
+        )
+
+        // The sheet, with the big Nomi perched on it.
+        Box(
             Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .align(side)
+                .width(sheetWidth)
                 .onSizeChanged { sheetPx = it.height }
                 .offset {
                     val slide = hidden.value * (if (sheetPx > 0) sheetPx.toFloat() else maxPx)
                     IntOffset(0, (slide + dragPx.coerceAtLeast(0f) + settle.value).roundToInt())
                 }
-                .then(if (wrap) Modifier.heightIn(max = room + bottom) else Modifier.height(height + bottom))
-                .nestedScroll(pullDown)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(if (screen is PanelScreen.List && settings.listView == ListView.DETAILED) Nomi.Mist else Nomi.White)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { /* keep taps inside */ }
-                .padding(bottom = bottom)
         ) {
-            when (screen) {
-                is PanelScreen.List -> ListPanel(
-                    env = env,
-                    view = settings.listView,
-                    dragHandle = dragHandle,
-                    keyboardUp = keyboardUp,
-                    onView = { v -> graph.settings.update { it.copy(listView = v) } },
-                    onOpen = { id -> onNavigate(PanelScreen.Item(id)) },
-                    onToggle = { id, done ->
-                        haptic.performHapticFeedback(if (done) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-                        scope.launch { graph.repo.setDone(id, done) }
-                    },
-                    onDelete = { id ->
-                        scope.launch { graph.repo.delete(id) }
-                        undoDelete = id
-                    },
-                    onSettings = {
-                        context.startActivity(io.github.harshaggarwal18.nomi.main.MainActivity.settingsIntent(context))
-                        onClose()
-                    },
-                    onClose = close,
-                    composer = {
-                        key(screen.editId) { Composer(
+            Column {
+                if (cloudPicture != null) Box(Modifier.height(cloudSpace))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (wrap) Modifier.heightIn(max = room + bottom) else Modifier.height(height + bottom))
+                        .nestedScroll(pullDown)
+                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                        .background(if (screen is PanelScreen.List && settings.listView == ListView.DETAILED && selection == null) Nomi.Mist else Nomi.White)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { /* keep taps inside */ }
+                        .padding(bottom = bottom)
+                ) {
+                    when (screen) {
+                        is PanelScreen.List, PanelScreen.Resize -> {
+                            val list = screen as? PanelScreen.List ?: PanelScreen.List()
+                            ListPanel(
+                                env = env,
+                                view = settings.listView,
+                                dragHandle = dragHandle,
+                                keyboardUp = keyboardUp,
+                                onView = { v -> graph.settings.update { it.copy(listView = v) } },
+                                onOpen = { id -> onNavigate(PanelScreen.Item(id)) },
+                                onToggle = { id, done ->
+                                    haptic.performHapticFeedback(if (done) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                                    scope.launch { graph.repo.setDone(id, done) }
+                                },
+                                onDelete = { id ->
+                                    scope.launch { graph.repo.delete(id) }
+                                    notice = Notice("Moved to Recently deleted") { graph.repo.restore(id) }
+                                },
+                                onSettings = {
+                                    context.startActivity(io.github.harshaggarwal18.nomi.main.MainActivity.settingsIntent(context))
+                                    onClose()
+                                },
+                                onClose = close,
+                                onMoney = { onNavigate(PanelScreen.Money) },
+                                withCloud = true,
+                                selection = if (resizing) null else selectActions,
+                                lift = if (resizing || selection != null || keyboardUp) null else lift,
+                                bottom = if (resizing) {
+                                    {
+                                        ResizeControls(
+                                            height = tryHeight,
+                                            width = tryWidth,
+                                            hand = tryHand,
+                                            fits = fitsAbout(min(room, screenH * tryHeight)),
+                                            onHeight = { tryHeight = it },
+                                            onWidth = { tryWidth = it },
+                                            onHand = { tryHand = it },
+                                            onReset = {
+                                                tryHeight = 0.7f
+                                                tryWidth = 1f
+                                            },
+                                            onDone = {
+                                                graph.settings.update { it.copy(panelHeight = tryHeight, panelWidth = tryWidth, hand = tryHand) }
+                                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                                onNavigate(PanelScreen.List())
+                                            },
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                composer = {
+                                    key(list.editId) {
+                                        Composer(
+                                            env = env,
+                                            editId = list.editId,
+                                            autoFocus = list.typing || list.editId != null,
+                                            voice = voice,
+                                            onStartVoice = onStartVoice,
+                                            onSaved = { id, wasEdit ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                                when {
+                                                    wasEdit -> onNavigate(PanelScreen.Item(id))
+                                                    closeAfterSave -> close()
+                                                }
+                                            },
+                                            onCancelEdit = { list.editId?.let { onNavigate(PanelScreen.Item(it)) } },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        is PanelScreen.Item -> ItemPanel(
                             env = env,
-                            editId = screen.editId,
-                            autoFocus = screen.typing || screen.editId != null,
-                            voice = voice,
-                            onStartVoice = onStartVoice,
-                            onSaved = { id, wasEdit ->
-                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                when {
-                                    wasEdit -> onNavigate(PanelScreen.Item(id))
-                                    closeAfterSave -> close()
-                                }
+                            id = screen.id,
+                            dragHandle = dragHandle,
+                            onBack = { onNavigate(PanelScreen.List()) },
+                            onEdit = { onNavigate(PanelScreen.List(typing = true, editId = screen.id)) },
+                            onDeleted = {
+                                notice = Notice("Moved to Recently deleted") { graph.repo.restore(screen.id) }
+                                onNavigate(PanelScreen.List())
                             },
-                            onCancelEdit = { screen.editId?.let { onNavigate(PanelScreen.Item(it)) } },
-                        ) }
+                        )
+                        PanelScreen.Voice -> VoicePanel(
+                            env = env,
+                            voice = voice,
+                            dragHandle = dragHandle,
+                            onStart = onStartVoice,
+                            onEdit = { id -> onNavigate(PanelScreen.List(typing = true, editId = id)) },
+                            onType = { onNavigate(PanelScreen.List(typing = true)) },
+                            onDone = close,
+                        )
+                        is PanelScreen.Incoming -> IncomingPanel(
+                            env = env,
+                            payload = screen.payload,
+                            dragHandle = dragHandle,
+                            onSeeList = { onNavigate(PanelScreen.List()) },
+                            onClose = close,
+                        )
+                        PanelScreen.Money, is PanelScreen.MoneyPerson, is PanelScreen.MoneyEdit -> MoneyRoot(
+                            env = env,
+                            screen = screen,
+                            locked = settings.moneyLocked && !private.unlocked,
+                            dragHandle = dragHandle,
+                            onNavigate = onNavigate,
+                            onNotice = { notice = it },
+                            onClose = close,
+                        )
+                        is PanelScreen.Note -> Unit
+                    }
+                }
+            }
+            if (cloudPicture != null) {
+                BigCloud(
+                    picture = cloudPicture,
+                    drag = drag,
+                    slop = slop,
+                    onTap = close,
+                    onHold = if (screen is PanelScreen.List) {
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onNavigate(PanelScreen.Resize)
+                        }
+                    } else {
+                        null
                     },
+                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-6).dp),
                 )
-                is PanelScreen.Item -> ItemPanel(
-                    env = env,
-                    id = screen.id,
-                    dragHandle = dragHandle,
-                    onBack = { onNavigate(PanelScreen.List()) },
-                    onEdit = { onNavigate(PanelScreen.List(typing = true, editId = screen.id)) },
-                    onDeleted = {
-                        undoDelete = screen.id
-                        onNavigate(PanelScreen.List())
+                if (drag.active) DropHint(drag, slop, Modifier.align(Alignment.TopCenter).offset(y = (-48).dp))
+            }
+            if (resizing) {
+                ResizeGrip(
+                    hand = tryHand,
+                    onDrag = { dx, dy ->
+                        val w = with(density) { screenW.toPx() }
+                        val h = with(density) { screenH.toPx() }
+                        tryWidth = (tryWidth + (if (tryHand == Hand.LEFT) dx else -dx) / w)
+                            .coerceIn(NomiSettings.PANEL_WIDTH_MIN, NomiSettings.PANEL_WIDTH_MAX)
+                        tryHeight = (tryHeight - dy / h).coerceIn(NomiSettings.PANEL_HEIGHT_MIN, NomiSettings.PANEL_HEIGHT_MAX)
                     },
-                )
-                PanelScreen.Voice -> VoicePanel(
-                    env = env,
-                    voice = voice,
-                    dragHandle = dragHandle,
-                    onStart = onStartVoice,
-                    onEdit = { id -> onNavigate(PanelScreen.List(typing = true, editId = id)) },
-                    onType = { onNavigate(PanelScreen.List(typing = true)) },
-                    onDone = close,
+                    modifier = Modifier
+                        .align(if (tryHand == Hand.LEFT) Alignment.TopEnd else Alignment.TopStart)
+                        .offset(y = cloudSpace),
                 )
             }
         }
 
+        // Drag a task down: times to put it off to, over the typing box.
+        val held = drag.thought
+        if (held != null && held.kind == Kind.TASK) {
+            PutOffTiles(
+                drag = drag,
+                choices = PutOff.choices(now),
+                now = now,
+                use24h = env.use24h,
+                modifier = Modifier
+                    .align(side)
+                    .width(sheetWidth)
+                    .padding(bottom = bottom),
+            )
+        }
+        if (resizing) ThumbReach(hand = tryHand, bottomInset = bottom)
+        LiftedCard(drag)
+
         AnimatedVisibility(
-            visible = undoDelete != null,
+            visible = notice != null,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = bottom + 150.dp),
+                .padding(bottom = bottom + 150.dp, start = 16.dp, end = 16.dp),
         ) {
-            UndoPill("Moved to Recently deleted") {
-                val id = undoDelete
-                undoDelete = null
-                if (id != null) scope.launch { graph.repo.restore(id) }
+            val shown = notice
+            if (shown != null) {
+                UndoPill(shown.text, shown.action) {
+                    notice = null
+                    shown.run?.let { run -> scope.launch { run() } }
+                }
             }
         }
     }
 }
 
+/** How much of the big Nomi stands above the sheet. */
+val CLOUD_ABOVE = 64.dp
+
+/** Nomi's face over the list sums it up: hungry when empty, worried when late, full when done. */
+@androidx.annotation.DrawableRes
+fun listFace(env: PanelEnv): Int {
+    val groups = Board.group(env.thoughts, env.now)
+    val open = listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME).sumOf { groups[it].orEmpty().size }
+    val doneToday = groups[Group.DONE].orEmpty().count { it.doneAt?.toLocalDate() == env.now.toLocalDate() }
+    return when {
+        open == 0 && doneToday > 0 -> NomiArt.full
+        groups[Group.OVERDUE].orEmpty().isNotEmpty() -> NomiArt.faceSad
+        env.thoughts.isEmpty() -> NomiArt.hungry
+        else -> NomiArt.faceHappy
+    }
+}
+
+/** Roughly how many thoughts show at once in a sheet this tall, for the resize screen. */
+private fun fitsAbout(sheet: Dp): Int = ((sheet - 250.dp) / 66.dp).toInt().coerceAtLeast(1)
+
 /** A dark pill with one action, used for Undo. */
 @Composable
-fun UndoPill(message: String, action: String = "Undo", onAction: () -> Unit) {
+fun UndoPill(message: String, action: String? = "Undo", onAction: () -> Unit) {
     Row(
         Modifier
             .background(Nomi.Night, RoundedCornerShape(18.dp))
-            .padding(start = 18.dp, end = 6.dp),
+            .padding(start = 18.dp, end = if (action != null) 6.dp else 18.dp, top = if (action != null) 0.dp else 14.dp, bottom = if (action != null) 0.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(message, color = Nomi.NightInk)
-        Text(
-            action,
-            color = Nomi.Star,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clickable(onClick = onAction)
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-        )
+        Text(message, color = Nomi.NightInk, modifier = Modifier.weight(1f, fill = false))
+        if (action != null) {
+            Text(
+                action,
+                color = Nomi.Star,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+            )
+        }
     }
 }
 
@@ -392,15 +694,17 @@ fun UndoPill(message: String, action: String = "Undo", onAction: () -> Unit) {
  * Dragging anywhere on it moves the sheet.
  */
 @Composable
-fun SheetTop(dragHandle: Modifier, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun SheetTop(dragHandle: Modifier, modifier: Modifier = Modifier, grabBar: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier
             .fillMaxWidth()
             .then(dragHandle)
             .semantics { contentDescription = "Drag to resize or close" }
     ) {
-        Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(width = 40.dp, height = 5.dp).clip(RoundedCornerShape(99.dp)).background(Color(0x332B1A0E)))
+        if (grabBar) {
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 40.dp, height = 5.dp).clip(RoundedCornerShape(99.dp)).background(Color(0x332B1A0E)))
+            }
         }
         content()
     }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -55,5 +56,42 @@ class MigrationTest {
         assertEquals("Call Mom about the tickets", row?.text)
         assertEquals("CALL", row?.flavour)
         assertFalse("old thoughts are not private", row!!.isPrivate)
+    }
+
+    /** Someone updating from 0.2: private thoughts stay private, and the new Money table is there. */
+    @Test
+    fun version2DatabaseOpensWithMoneyAdded() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val file = context.getDatabasePath("nomi.db")
+        file.parentFile?.mkdirs()
+        file.delete()
+
+        val schema = JSONObject(File("schemas/io.github.harshaggarwal18.nomi.data.NomiDatabase/2.json").readText())
+            .getJSONObject("database")
+        val entity = schema.getJSONArray("entities").getJSONObject(0)
+        val table = entity.getString("tableName")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            val indices = entity.getJSONArray("indices")
+            for (i in 0 until indices.length()) {
+                db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", table))
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+            db.execSQL(
+                "INSERT INTO $table (id, text, kind, flavour, remindAt, createdAt, updatedAt, doneAt, deletedAt, isPrivate) " +
+                    "VALUES (3, 'Gift for Riya', 'TASK', 'SHOPPING', NULL, 1000, 1000, NULL, NULL, 1)"
+            )
+            db.version = 2
+        }
+
+        val room = NomiDatabase.create(context)
+        val row = room.thoughts().get(3)
+        val money = room.money().all()
+        room.close()
+
+        assertEquals("Gift for Riya", row?.text)
+        assertTrue("still private", row!!.isPrivate)
+        assertTrue("the money table starts empty", money.isEmpty())
     }
 }

@@ -98,6 +98,10 @@ class ThoughtRepository(
         }
     }
 
+    /** Adds copies of thoughts a friend shared. Returns their new ids. */
+    suspend fun addShared(thoughts: List<io.github.harshaggarwal18.nomi.core.SharedThought>, keepTimes: Boolean): List<Long> =
+        thoughts.map { t -> add(t.text, t.kind, t.flavour, if (keepTimes && t.kind == Kind.TASK) t.remindAt else null) }
+
     suspend fun purgeOld(days: Long = 30) {
         dao.purgeDeletedBefore(clock() - TimeUnit.DAYS.toMillis(days))
     }

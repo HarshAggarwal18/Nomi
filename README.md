@@ -6,7 +6,7 @@
 
 **A little cloud that floats on your Android screen and eats your thoughts before they slip away.**
 
-Tap Nomi to see everything you told it. Shake it to type, or hold it and just say it. Built for one hand. No account, no internet, no ads.
+Tap Nomi to see everything you told it. Shake it for a quick note, or hold it and just say it. Built for one hand, even on a big phone. No account, no internet, no ads.
 
 [![Build](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml/badge.svg)](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -16,14 +16,14 @@ Tap Nomi to see everything you told it. Shake it to type, or hold it and just sa
 
 <table>
   <tr>
-    <td align="center"><img src="app/src/test/screenshots/01_list_simple.png" width="240" alt="Simple list with a locked private row" /><br/><b>Tap: your list</b></td>
-    <td align="center"><img src="app/src/test/screenshots/04_typing.png" width="240" alt="Typing box at the bottom" /><br/><b>Shake: type</b></td>
+    <td align="center"><img src="app/src/test/screenshots/16_panel_big_nomi.png" width="240" alt="The list, with the big Nomi on top" /><br/><b>Tap: your list</b></td>
+    <td align="center"><img src="app/src/test/screenshots/17_quick_note.png" width="240" alt="A small thinking note above the keyboard" /><br/><b>Shake: quick note</b></td>
     <td align="center"><img src="app/src/test/screenshots/10_voice_listening.png" width="240" alt="Nomi listening" /><br/><b>Hold: talk</b></td>
   </tr>
   <tr>
-    <td align="center"><img src="app/src/test/screenshots/02_list_detailed.png" width="240" alt="Detailed list" /><br/><b>Pinch: Detailed</b></td>
-    <td align="center"><img src="app/src/test/screenshots/11_voice_saved.png" width="240" alt="A spoken task, saved" /><br/><b>Let go: saved</b></td>
-    <td align="center"><img src="app/src/test/screenshots/08_item.png" width="240" alt="One thought in full" /><br/><b>Every action at the bottom</b></td>
+    <td align="center"><img src="app/src/test/screenshots/25_drag_to_put_off.png" width="240" alt="A task being dragged, with Tonight, Tomorrow and Weekend below" /><br/><b>Drag a task: eat it or put it off</b></td>
+    <td align="center"><img src="app/src/test/screenshots/18_money.png" width="240" alt="Money: totals and people" /><br/><b>Money: who owes whom</b></td>
+    <td align="center"><img src="app/src/test/screenshots/23_fit_to_thumb.png" width="240" alt="Sliders to fit the panel to your thumb" /><br/><b>Fit it to your thumb</b></td>
   </tr>
 </table>
 
@@ -35,32 +35,43 @@ Most note apps make you leave what you're doing: unlock, find the app, wait, typ
 
 - **Catch a thought in one gesture.** Shake the bubble and type, or hold it and talk. Nomi guesses what kind of thought it is (call, study, shopping…) and spots times like "tomorrow 9am".
 - **One hand is enough.** The panel rises from the bottom, Nomi never jumps to the top of the screen, and everything you use often sits within thumb reach: the typing box, send, the view switch, close. Pick left or right hand and the ticks and send button move to that side.
+- **Fits big phones.** Hold the big Nomi to set the panel's height, width and hand, with a thumb-reach guide. Push the bubble into the screen edge and it peeks with one eye, out of the way.
+- **Drag to finish.** Hold a task and drop it on Nomi to eat it (done), or drag it down onto Tonight, Tomorrow or Weekend to put it off.
+- **Money: who owes whom.** Note what you lent and borrowed, with a date and a note. Nomi sums what you'll get and what you owe, person by person, and can lock it behind your fingerprint.
+- **Share with a friend.** Pick thoughts and send a link. Their Nomi shows them first and adds only the ones they keep.
 - **Private thoughts.** Tap the lock while typing. The thought shows as a locked row (you can see something is there, not what) until you unlock with your fingerprint, face or screen lock.
-- **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone.
+- **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone. A backup file in a folder you choose survives uninstalling, and updates install over each other.
 - **Nomi's face tells you how you're doing** without opening anything: happy, worried when something is overdue, full when you've cleared the day.
 - **Two views of the same list.** *Simple* shows just your words, in full. *Detailed* groups them into Overdue, Today and Later. Pinch to switch.
 - **Light on battery.** See below.
-- **Private by design.** The app has no internet permission at all.
+- **Private by design.** The app has no internet permission at all. Even share links carry the thoughts inside the link itself.
 
 ## Gestures
+
+The app's home screen has the same list under **How to use**.
 
 | On the bubble | What happens |
 |---|---|
 | Tap | Open your list (or start typing, if you choose that in settings) |
-| Shake | Start typing |
+| Shake | A small note above the keyboard |
 | Hold and talk, then let go | Save what you said as a task, with any time you mentioned as its reminder |
 | Drag | Move Nomi; it snaps to the nearest edge |
+| Push into the edge | Dock: Nomi peeks with one eye. Tap to bring it back |
 | Drag onto ✕ | Hide Nomi. Turn "Float on screen" back on in the app |
 
 | In the panel | What happens |
 |---|---|
-| Swipe a row right | Tick it off |
-| Swipe a row left | Delete it (with Undo) |
-| Swipe the panel down, or tap above it | Close it |
-| Drag the top of the panel up | Make it taller |
+| Swipe a row right / left | Tick it off / delete it (with Undo) |
+| Hold a task, drag it up onto Nomi | Done (Nomi eats it) |
+| Hold a task, drag it down | Put it off: Tonight, Tomorrow or Weekend |
+| Hold a task and let go | Pick it, then pick more to share, finish or delete |
+| Tap the big Nomi, swipe the panel down, or tap above it | Close the panel |
+| Hold the big Nomi | Fit the panel to your thumb |
 | Spread two fingers / pinch | Switch to Detailed / Simple |
 | Tap a locked row | Unlock private thoughts until the panel closes |
-| Tap a thought | See it in full; every action is at the bottom |
+| Wallet button | Money: who owes whom |
+
+From any app, **Share › Nomi** puts the shared text in a quick note.
 
 With TalkBack on, the bubble offers "Talk to Nomi" and "Type a thought" actions, and every row offers "Mark done" and "Delete", so nothing depends on shaking, holding or swiping.
 
@@ -77,11 +88,17 @@ Some phone makers (Xiaomi, Oppo, Vivo, Realme, Samsung and others) stop floating
 
 ## Install
 
-Nomi is early (v0.1) and not on the Play Store yet.
+Nomi is early and not on the Play Store yet.
 
 1. Download **Nomi-v….apk** from the latest [release](https://github.com/HarshAggarwal18/Nomi/releases/latest).
 2. Open it on your phone and allow "Install unknown apps" for your browser or file manager when asked.
 3. Open Nomi and follow the three welcome steps. Only "Float over other apps" is required.
+
+**Updating:** from 0.3.0 on, a new release installs over the old one and keeps everything. Coming from 0.1 or 0.2, uninstall first (those were signed with temporary keys); that removes what you saved there.
+
+**Keep a backup:** Settings › Never lose a thought › *Keep a backup file*. After reinstalling, tap *I have a Nomi backup file* on the welcome screen.
+
+**Share links:** to open friends' links straight in Nomi, allow it once in Android settings › Apps › Nomi › Open by default › add `harshaggarwal18.github.io`. Otherwise the link's page has an *Open in Nomi* button.
 
 Want the newest unreleased build? Every [Build run](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml) on `main` has a **nomi-debug-apk** download.
 
@@ -102,17 +119,19 @@ The APK lands in `app/build/outputs/apk/debug/`.
 ```
 
 - **`core/`** is plain Kotlin with no Android dependency: grouping, flavour guessing, time parsing ("fri 5pm", "in 2 hours"), shake detection and edge snapping. These are fast JVM tests.
-- **`app/src/test/ScreensTest.kt`** draws every main screen with Robolectric and Roborazzi. After changing UI, refresh the pictures with `./gradlew recordRoborazziDebug` and check the diff, or compare against the saved ones with `./gradlew verifyRoborazziDebug`.
+- **`app/src/test/ScreensTest.kt`** and **`PanelTest.kt`** draw every main screen with Robolectric and Roborazzi. `PanelTest` also drags tasks onto Nomi and onto Tomorrow, restores a backup after wiping the database, and checks that locked Money shows no sums. `MigrationTest` opens databases made by 0.1 and 0.2. After changing UI, refresh the pictures with `./gradlew recordRoborazziDebug` and check the diff, or compare against the saved ones with `./gradlew verifyRoborazziDebug`.
 
 GitHub Actions runs the tests, Android lint and the APK build on every push.
 
 ## Releasing
 
-1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and add a `## 0.2.0 (date)` section to [CHANGELOG.md](CHANGELOG.md).
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and add a `## 0.3.0 (date)` section to [CHANGELOG.md](CHANGELOG.md).
 2. Push to `main`.
-3. The [Release workflow](.github/workflows/release.yml) sees there is no release for that version yet. It runs the tests, builds a shrunk release APK, creates the tag (for example `v0.2.0`) and publishes the release with the changelog notes and a SHA-256 checksum. You can also start it from the Actions tab.
+3. The [Release workflow](.github/workflows/release.yml) sees there is no release for that version yet. It runs the tests, builds a shrunk release APK, creates the tag (for example `v0.3.0`) and publishes the release with the changelog notes and a SHA-256 checksum. You can also start it from the Actions tab.
 
-Releases are signed with the key in the repository secrets `NOMI_KEYSTORE_BASE64`, `NOMI_KEYSTORE_PASSWORD`, `NOMI_KEY_ALIAS` and `NOMI_KEY_PASSWORD`. Without them, the workflow signs with a temporary key and marks the release as a test build. Keep the keystore file and passwords private and backed up: Android only installs an update if it is signed with the same key.
+**Signing.** Android installs an update only if it is signed with the same key. The workflow needs one repository secret, `NOMI_SIGNING_PASSWORD`: a long random password (16+ characters) kept in a password manager. The first release with it creates the key and commits it, encrypted with that password, as [`signing/release.jks.enc`](signing/README.md); every later release decrypts the same key. Never change that secret or file. Without the secret (for example in a fork), releases are signed with a temporary key and marked as test builds. You can bring your own keystore instead with `NOMI_KEYSTORE_BASE64`, `NOMI_KEYSTORE_PASSWORD`, `NOMI_KEY_ALIAS` and `NOMI_KEY_PASSWORD`.
+
+**Share-link page.** `docs/add/index.html` is the page a share link opens. Publish it with GitHub Pages: Settings › Pages › Deploy from a branch › `main`, folder `/docs`.
 
 ## How it's built
 
@@ -120,10 +139,13 @@ Releases are signed with the key in the repository secrets `NOMI_KEYSTORE_BASE64
 |---|---|---|
 | Rules and logic | `core/` | Pure Kotlin, unit tested |
 | Floating bubble | `app/.../bubble/` | A View in a foreground service, drawn with `TYPE_APPLICATION_OVERLAY` |
-| Panel: list, typing, talking, detail | `app/.../panel/` | Jetpack Compose bottom sheet in a see-through activity |
+| Panel: list, note, talking, money, sharing | `app/.../panel/` | Jetpack Compose bottom sheet in a see-through activity |
 | Private thoughts | `panel/PrivateLock.kt` | AndroidX Biometric: fingerprint, face or the screen lock |
 | Talking | `panel/Voice.kt` | Android's `SpeechRecognizer`; the words are parsed in `core/SpokenThought.kt` |
-| Storage | `app/.../data/` | Room (SQLite) for thoughts, SharedPreferences for settings and the draft |
+| Storage | `app/.../data/` | Room (SQLite) for thoughts and money, SharedPreferences for settings and the draft |
+| Backup file | `data/Backup.kt` | One JSON file in a folder you pick, through Android's Storage Access Framework |
+| Money | `core/Money.kt`, `panel/MoneyPanel.kt` | Amounts in whole paise/cents, never floating point |
+| Share links | `core/ShareCodec.kt`, `share/LinkActivity.kt`, `docs/add/` | JSON, raw-deflated, URL-safe Base64 after the `#` |
 | Reminders | `app/.../reminders/` | `AlarmManager` plus a notification with Done and Snooze |
 | Welcome and settings | `app/.../main/` | Compose |
 
@@ -133,6 +155,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 
 - [x] v0.1: bubble, tap for list, shake to add, Simple and Detailed views, reminders, drafts, undo
 - [x] v0.2: one-hand panel from the bottom, swipe rows, private thoughts with fingerprint, hold to talk
+- [x] v0.3: big Nomi on top, fit to thumb, dock and peek, drag to eat or put off, share links, Money, backup file, one permanent signing key
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos
@@ -147,6 +170,12 @@ Ideas and bug reports are welcome in [Issues](https://github.com/HarshAggarwal18
 Nomi stores everything in the app's private storage on your phone. The app has no internet permission, so it cannot send anything anywhere. If you have Android's own device backup turned on, your phone may include Nomi's data in that backup.
 
 **Private thoughts** are hidden, not encrypted. The words are kept in the same private storage as everything else, which other apps cannot read. Nomi hides them from anyone using or looking at your unlocked phone: in the list, in reminders (which say only "a private reminder") and in the "Saved" message. Unlocking uses Android's own fingerprint, face or screen-lock check; Nomi never sees your fingerprint or PIN. If the phone has no screen lock, private thoughts cannot be locked, and Nomi says so.
+
+**Money** is stored like your thoughts, in Nomi's private storage. The lock hides it (and its totals on the home screen) until you unlock; like private thoughts, it is hidden, not encrypted.
+
+**The backup file** is plain JSON in the folder you choose, so anything with access to that folder (for example a cloud drive) can read it. Private thoughts are left out unless you switch on "Include private thoughts". Money is always included.
+
+**Share links** put the shared thoughts inside the link, after the `#`. Browsers never send that part to a server, so the GitHub Pages site that shows the list never receives them. Anyone who has the link can read what's in it, so share it like you would the text itself. Private thoughts can't be shared.
 
 **Talking to Nomi** uses your phone's speech service to turn speech into text. Nomi asks for the microphone the first time, listens only while you hold it (or until you stop talking) and keeps no recordings. On Android 12 and newer, Nomi uses the on-device recognizer when the phone has one. Otherwise the phone's default speech service is used; on many phones that is Google's, which may send the audio to Google. Typing always works without it.
 

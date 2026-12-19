@@ -60,6 +60,8 @@ fun Home(access: Access, actions: AccessActions) {
     val settings by graph.settings.state.collectAsState()
     val live by graph.repo.live.collectAsState(initial = emptyList())
     val deleted by graph.repo.deleted.collectAsState(initial = emptyList())
+    val money by graph.money.entries.collectAsState(initial = emptyList())
+    val backup by graph.backup.status.collectAsState()
     val scope = rememberCoroutineScope()
     var showLicenses by remember { mutableStateOf(false) }
     var showDeleted by remember { mutableStateOf(false) }
@@ -116,6 +118,47 @@ fun Home(access: Access, actions: AccessActions) {
             }
         }
 
+        SectionLabel("How to use")
+        Card {
+            // One line each. The full story lives on the screens themselves.
+            Gesture("Tap Nomi", if (settings.tapAction == TapAction.LIST) "Your list" else "Start typing")
+            Gesture("Shake Nomi", "Quick note")
+            Gesture("Hold Nomi, talk, let go", "Saved as a task")
+            Gesture("Push Nomi into the edge", "It peeks; tap to bring it back")
+            Gesture("Swipe a task", "Right: done \u00B7 Left: delete")
+            Gesture("Hold a task, drag up into Nomi", "Done (Nomi eats it)")
+            Gesture("Hold a task, drag down", "Put it off: tonight, tomorrow\u2026")
+            Gesture("Hold a task, let go", "Pick some and share")
+            Gesture("Pinch the list", "Simple \u2194 Detailed")
+            Gesture("Hold the big Nomi", "Fit the panel to your thumb")
+            Gesture("Lock beside the typing box", "Private (fingerprint)")
+            Gesture("Money button, bottom of the list", "Who owes whom")
+            Gesture("Share text from any app", "Lands in a Nomi note")
+            Gesture("Drag Nomi to \u2715", "Hide it")
+        }
+
+        SectionLabel("Money")
+        Card {
+            val totals = io.github.harshaggarwal18.nomi.core.Ledger.totals(money)
+            if (settings.moneyLocked) {
+                Text("Locked. Open it with your fingerprint to see the sums.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Sum("You'll get", io.github.harshaggarwal18.nomi.panel.MoneyFormat.amount(totals.youGet), Nomi.Success, Modifier.weight(1f))
+                    Sum("You owe", io.github.harshaggarwal18.nomi.panel.MoneyFormat.amount(totals.youOwe), Nomi.Overdue, Modifier.weight(1f))
+                }
+            }
+            LinkRow("Open Money", onClick = actions.openMoney)
+            ToggleRow(
+                title = "Lock Money with fingerprint",
+                body = "Turning it off asks for your fingerprint first.",
+                checked = settings.moneyLocked,
+                onChange = { on ->
+                    if (on) graph.settings.update { it.copy(moneyLocked = true) } else actions.unlockMoney()
+                },
+            )
+        }
+
         SectionLabel("Your list")
         Card {
             Setting("List view", "Pinch the list to switch any time.") {
@@ -142,6 +185,7 @@ fun Home(access: Access, actions: AccessActions) {
                     onSelect = { v -> graph.settings.update { it.copy(hand = v) } },
                 )
             }
+            LinkRow("Panel size: fit it to your thumb", onClick = actions.panelSize)
         }
 
         SectionLabel("Private thoughts and talking")
@@ -210,6 +254,7 @@ fun Home(access: Access, actions: AccessActions) {
                 "Unfinished words are kept as a draft until you save them. Deleted thoughts wait here for 30 days.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            BackupBlock(settings.backupFolder, settings.backupPrivate, backup, actions)
             LinkRow(
                 text = if (deleted.isEmpty()) "Recently deleted: empty" else "Recently deleted (${deleted.size})",
                 enabled = deleted.isNotEmpty(),
@@ -232,17 +277,6 @@ fun Home(access: Access, actions: AccessActions) {
                     }
                 }
             }
-        }
-
-        SectionLabel("Gestures")
-        Card {
-            Gesture("Tap Nomi", if (settings.tapAction == TapAction.LIST) "Open your list" else "Start typing")
-            Gesture("Shake Nomi", "Start typing")
-            Gesture("Hold Nomi and talk", "Let go to save it as a task")
-            Gesture("Swipe a row", "Right to tick, left to delete")
-            Gesture("Swipe the panel down", "Close it")
-            Gesture("Pinch the list", "Switch Simple and Detailed")
-            Gesture("Drag Nomi to \u2715", "Hide until you open the app")
         }
 
         SectionLabel("About")
@@ -338,6 +372,53 @@ private fun LinkRow(text: String, onClick: () -> Unit, enabled: Boolean = true, 
         Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
         Text(trailing, style = MaterialTheme.typography.labelLarge, color = Nomi.Muted)
     }
+}
+
+@Composable
+private fun Sum(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Nomi.Muted)
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * The backup file: one JSON file in a folder you choose (Documents, Drive...). Android keeps
+ * such a folder when Nomi is uninstalled, so reinstalling and restoring brings everything back.
+ */
+@Composable
+private fun BackupBlock(folder: String?, includePrivate: Boolean, status: io.github.harshaggarwal18.nomi.data.BackupStatus, actions: AccessActions) {
+    val graph = LocalContext.current.graph
+    val scope = rememberCoroutineScope()
+    if (folder == null) {
+        Text(
+            "Uninstalling Nomi wipes its storage. Keep a backup file in a folder you choose and it survives; restore it after reinstalling.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        ClayButton("Keep a backup file", onClick = actions.chooseBackupFolder)
+    } else {
+        val name = remember(folder) { graph.backup.folderName(folder) } ?: "your folder"
+        val line = when {
+            status.problem != null -> status.problem
+            status.lastAt != null -> "Backing up to $name \u00B7 saved ${android.text.format.DateUtils.getRelativeTimeSpanString(status.lastAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)}"
+            else -> "Backing up to $name"
+        }
+        Text(line, style = MaterialTheme.typography.bodySmall, color = if (status.problem != null) Nomi.Overdue else Nomi.CocoaBody)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallAction("Back up now", primary = true) { scope.launch { graph.backup.writeNow(force = true) } }
+            SmallAction("Change folder", primary = false, onClick = actions.chooseBackupFolder)
+            SmallAction("Stop", primary = false, onClick = actions.stopBackup)
+        }
+        ToggleRow(
+            title = "Include private thoughts",
+            body = "The file is plain text: anyone who opens it can read them.",
+            checked = includePrivate,
+            // The backup rewrites itself when this changes.
+            onChange = { on -> graph.settings.update { it.copy(backupPrivate = on) } },
+        )
+    }
+    LinkRow("Restore from a backup file", onClick = actions.restoreBackup)
+    LinkRow("Save a copy somewhere else", onClick = actions.saveBackupCopy)
 }
 
 @Composable

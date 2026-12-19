@@ -95,6 +95,10 @@ fun Composer(
     onStartVoice: () -> Unit,
     onSaved: (id: Long, wasEdit: Boolean) -> Unit,
     onCancelEdit: () -> Unit,
+    divider: Boolean = true,
+    /** Raised by the thinking note's expand button: keep the draft, then [onExpand]. */
+    expandRequest: Int = 0,
+    onExpand: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val graph = context.graph
@@ -158,6 +162,14 @@ fun Composer(
         val latestWaiting by rememberUpdatedState(draftWaiting)
         DisposableEffect(Unit) {
             onDispose { if (!latestWaiting) drafts.save(latestText, latestPrivate) }
+        }
+    }
+
+    // Save every letter before moving to the full list, which reads the draft straight away.
+    LaunchedEffect(expandRequest) {
+        if (expandRequest > 0) {
+            if (!draftWaiting) drafts.save(text, isPrivate)
+            onExpand()
         }
     }
 
@@ -231,7 +243,7 @@ fun Composer(
     }
 
     Column(Modifier.fillMaxWidth()) {
-        HorizontalDivider(color = Color(0xFFEEF2F6))
+        if (divider) HorizontalDivider(color = Color(0xFFEEF2F6))
         Column(
             Modifier
                 .fillMaxWidth()

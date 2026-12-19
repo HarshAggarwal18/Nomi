@@ -73,6 +73,39 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
         face.setImageResource(restingRes)
     }
 
+    /**
+     * Docked into a screen edge, only part of Nomi shows. The window is narrowed to that part;
+     * docked on the left, the face slides left so its right half (one eye) is what shows.
+     */
+    fun peek(side: Int, hiddenPx: Int) {
+        face.translationX = if (side < 0) -hiddenPx.toFloat() else 0f
+        peeking = side != 0
+        updateDescription()
+    }
+
+    private var peeking = false
+    private var badgeCount = 0
+
+    private fun updateDescription() {
+        contentDescription = when {
+            peeking -> "Nomi, resting at the edge. Tap to bring it back."
+            badgeCount > 0 -> "Nomi. $badgeCount overdue. Tap for your list."
+            else -> "Nomi. Tap for your list."
+        }
+    }
+
+    private val exclusion = android.graphics.Rect()
+    private val exclusionList = listOf(exclusion)
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // Dragging Nomi off a screen edge must not turn into the system's back gesture.
+        if (changed && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            exclusion.set(0, 0, right - left, bottom - top)
+            systemGestureExclusionRects = exclusionList
+        }
+    }
+
     fun setSize(sizePx: Int) {
         val lp = face.layoutParams
         if (lp.width != sizePx) {
@@ -91,7 +124,8 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
     fun setBadge(count: Int) {
         badge.visibility = if (count > 0) View.VISIBLE else View.GONE
         badge.text = if (count > 9) "9+" else count.toString()
-        contentDescription = if (count > 0) "Nomi. $count overdue. Tap for your list." else "Nomi. Tap for your list."
+        badgeCount = count
+        updateDescription()
     }
 
     /**

@@ -30,7 +30,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +59,13 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.style.TextAlign
+import io.github.harshaggarwal18.nomi.core.ShareCodec
+import io.github.harshaggarwal18.nomi.ui.ClayButton
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
@@ -78,6 +89,15 @@ import io.github.harshaggarwal18.nomi.ui.TickCircle
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** Picking thoughts to share, tick off or delete together. [selected] is null when not picking. */
+class SelectionActions(
+    val selected: Set<Long>?,
+    val set: (Set<Long>?) -> Unit,
+    val share: (ids: Set<Long>, withTimes: Boolean) -> Unit,
+    val done: (Set<Long>) -> Unit,
+    val delete: (Set<Long>) -> Unit,
+)
+
 /**
  * Tap Nomi: every task and note, in Simple or Detailed, with the typing box at the bottom.
  * Everything you do often sits in the lower half of the sheet, within reach of one thumb.
@@ -95,13 +115,23 @@ fun ListPanel(
     onSettings: () -> Unit,
     onClose: () -> Unit,
     composer: @Composable () -> Unit,
+    onMoney: () -> Unit = {},
+    /** The big Nomi sits above the header, so the header leaves room for it and has no grab bar. */
+    withCloud: Boolean = false,
+    selection: SelectionActions? = null,
+    lift: LiftActions? = null,
+    /** Replaces the typing box and the bar under it, as the resize controls do. */
+    bottom: (@Composable () -> Unit)? = null,
 ) {
     val groups = Board.group(env.thoughts, env.now)
-    val detailed = view == ListView.DETAILED
-    val rowActions = RowActions(env, onOpen, onToggle, onDelete)
+    val picking = selection?.selected != null
+    val detailed = view == ListView.DETAILED && !picking
+    val rowActions = RowActions(env, onOpen, onToggle, onDelete, selection, lift)
 
     Column(Modifier.fillMaxSize()) {
-        SheetTop(dragHandle) { ListHeader(env, groups, detailed) }
+        SheetTop(dragHandle, grabBar = !withCloud) {
+            if (withCloud) CloudHeader(env, groups, detailed, selection) else ListHeader(env, groups, detailed)
+        }
 
         Box(
             Modifier
@@ -125,52 +155,130 @@ fun ListPanel(
 
         // The typing box and the bar under it sit on white in both views, like a chat app's.
         Column(Modifier.fillMaxWidth().background(Nomi.White)) {
-            composer()
-            if (!keyboardUp) BottomBar(env.hand, view, onView, onSettings, onClose)
+            when {
+                bottom != null -> bottom()
+                picking -> SelectionBar(env, selection)
+                else -> {
+                    composer()
+                    if (!keyboardUp) BottomBar(env.hand, view, onView, onSettings, onMoney, onClose)
+                }
+            }
         }
     }
 }
 
+/** Thoughts that can be picked for sharing: open, and not private. */
+private fun pickable(env: PanelEnv): List<Thought> = env.thoughts.filter { !it.isDone && !it.isDeleted && !it.isPrivate }
+
+/**
+ * Under the big Nomi: the lock on one side, the pick button on the other, and the count in
+ * the middle. While picking, Cancel and All take their places.
+ */
 @Composable
-private fun ListHeader(env: PanelEnv, groups: Map<Group, List<Thought>>, detailed: Boolean) {
+private fun CloudHeader(env: PanelEnv, groups: Map<Group, List<Thought>>, detailed: Boolean, selection: SelectionActions?) {
+    val picked = selection?.selected
+    val pickable = pickable(env)
+    val anyPrivate = env.thoughts.any { it.isPrivate }
+    Box(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 12.dp)) {
+        if (picked != null) {
+            TextAction("Cancel", Modifier.align(Alignment.CenterStart)) { selection.set(null) }
+            val all = pickable.map { it.id }.toSet()
+            TextAction(if (picked.containsAll(all) && all.isNotEmpty()) "None" else "All", Modifier.align(Alignment.CenterEnd)) {
+                selection.set(if (picked.containsAll(all)) emptySet() else all)
+            }
+        } else {
+            if (anyPrivate) {
+                val unlocked = env.private.unlocked
+                SoftIconButton(
+                    if (unlocked) Icons.Unlock else Icons.Lock,
+                    if (unlocked) "Hide private thoughts again" else "Show private thoughts",
+                    onClick = { if (unlocked) env.private.lock() else env.private.unlock {} },
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    background = if (unlocked) Nomi.TodayBg else if (detailed) Nomi.White else Nomi.Mist,
+                )
+            }
+            if (selection != null && pickable.isNotEmpty()) {
+                SoftIconButton(
+                    Icons.Select,
+                    "Pick thoughts to share",
+                    onClick = { selection.set(emptySet()) },
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    background = if (detailed) Nomi.White else Nomi.Mist,
+                )
+            }
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (picked != null) {
+            Text(
+                if (picked.isEmpty()) "Pick thoughts" else "${picked.size} selected",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+            val privateCount = env.thoughts.count { it.isPrivate && !it.isDone }
+            Text(
+                if (privateCount > 0) "$privateCount private ${if (privateCount == 1) "thought" else "thoughts"}, not shareable" else "Tap thoughts to pick them",
+                style = MaterialTheme.typography.labelMedium,
+                color = Nomi.Muted,
+            )
+        } else {
+            val (title, sub, ink) = summary(env, groups)
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text(sub, style = MaterialTheme.typography.labelMedium, color = ink, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** The words under Nomi: how the list is doing. */
+private fun summary(env: PanelEnv, groups: Map<Group, List<Thought>>): Triple<String, String, Color> {
     val open = listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME).sumOf { groups[it].orEmpty().size }
     val overdue = groups[Group.OVERDUE].orEmpty().size
     val notes = groups[Group.NOTES].orEmpty().size
     val doneToday = groups[Group.DONE].orEmpty().count { it.doneAt?.toLocalDate() == env.now.toLocalDate() }
     val hidden = env.thoughts.count { !env.private.canRead(it) && !it.isDone }
-    val anyPrivate = env.thoughts.any { it.isPrivate }
+    val (sub, ink) = when {
+        open == 0 && doneToday > 0 -> "Nothing left to do" to Nomi.Success
+        overdue > 0 -> "$overdue overdue, ${open - overdue} more to do" to Nomi.Overdue
+        open == 0 && notes == 0 -> "Empty for now" to Nomi.Muted
+        else -> "$open to do, $notes ${if (notes == 1) "note" else "notes"}" to Nomi.Muted
+    }
+    return Triple(
+        if (open == 0 && doneToday > 0) "All eaten up" else "Your thoughts",
+        sub + if (hidden > 0) " \u00B7 $hidden private" else "",
+        ink,
+    )
+}
 
+@Composable
+private fun TextAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = Nomi.Caramel,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+    )
+}
+
+@Composable
+private fun ListHeader(env: PanelEnv, groups: Map<Group, List<Thought>>, detailed: Boolean) {
+    val anyPrivate = env.thoughts.any { it.isPrivate }
+    val (title, sub, ink) = summary(env, groups)
     Row(
         Modifier.padding(start = 16.dp, end = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        NomiPicture(
-            when {
-                open == 0 && doneToday > 0 -> NomiArt.full
-                overdue > 0 -> NomiArt.faceSad
-                env.thoughts.isEmpty() -> NomiArt.hungry
-                else -> NomiArt.faceHappy
-            },
-            40.dp,
-        )
+        NomiPicture(listFace(env), 40.dp)
         Column(Modifier.weight(1f)) {
-            Text(
-                if (open == 0 && doneToday > 0) "All eaten up" else "Your thoughts",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
-            )
-            val (sub, ink) = when {
-                open == 0 && doneToday > 0 -> "Nothing left to do" to Nomi.Success
-                overdue > 0 -> "$overdue overdue, ${open - overdue} more to do" to Nomi.Overdue
-                open == 0 && notes == 0 -> "Empty for now" to Nomi.Muted
-                else -> "$open to do, $notes ${if (notes == 1) "note" else "notes"}" to Nomi.Muted
-            }
-            Text(
-                sub + if (hidden > 0) " · $hidden private" else "",
-                style = MaterialTheme.typography.labelMedium,
-                color = ink,
-            )
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text(sub, style = MaterialTheme.typography.labelMedium, color = ink)
         }
         if (anyPrivate) {
             val unlocked = env.private.unlocked
@@ -184,9 +292,9 @@ private fun ListHeader(env: PanelEnv, groups: Map<Group, List<Thought>>, detaile
     }
 }
 
-/** View switch, settings and close: at the very bottom, where the thumb rests. */
+/** Settings, Money, the view switch and close: at the very bottom, where the thumb rests. */
 @Composable
-private fun BottomBar(hand: Hand, view: ListView, onView: (ListView) -> Unit, onSettings: () -> Unit, onClose: () -> Unit) {
+private fun BottomBar(hand: Hand, view: ListView, onView: (ListView) -> Unit, onSettings: () -> Unit, onMoney: () -> Unit, onClose: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -196,20 +304,88 @@ private fun BottomBar(hand: Hand, view: ListView, onView: (ListView) -> Unit, on
     ) {
         val closeButton: @Composable () -> Unit = { SoftIconButton(Icons.Down, "Close", onClose) }
         val settingsButton: @Composable () -> Unit = { SoftIconButton(Icons.Settings, "Settings", onSettings) }
+        val moneyButton: @Composable () -> Unit = { SoftIconButton(Icons.Money, "Money: who owes whom", onMoney) }
+        val views: @Composable RowScope.() -> Unit = {
+            Segmented(
+                options = listOf(ListView.SIMPLE, ListView.DETAILED),
+                selected = view,
+                label = { if (it == ListView.SIMPLE) "Simple" else "Detailed" },
+                onSelect = onView,
+                modifier = Modifier.weight(1f),
+            )
+        }
         if (hand == Hand.LEFT) {
             closeButton()
+            views()
+            moneyButton()
             settingsButton()
         } else {
             settingsButton()
+            moneyButton()
+            views()
+            closeButton()
         }
-        Segmented(
-            options = listOf(ListView.SIMPLE, ListView.DETAILED),
-            selected = view,
-            label = { if (it == ListView.SIMPLE) "Simple" else "Detailed" },
-            onSelect = onView,
-            modifier = Modifier.weight(1f),
-        )
-        if (hand != Hand.LEFT) closeButton()
+    }
+}
+
+/** While picking: share the picked thoughts as a link, or tick off or delete them together. */
+@Composable
+private fun SelectionBar(env: PanelEnv, selection: SelectionActions) {
+    val ids = selection.selected.orEmpty()
+    val picked = env.thoughts.filter { it.id in ids }
+    var withTimes by remember { mutableStateOf(true) }
+    val n = picked.size
+    Column(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        HorizontalDivider(color = Color(0xFFEEF2F6))
+        if (picked.any { it.remindAt != null && it.kind == Kind.TASK }) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clickable(role = Role.Switch) { withTimes = !withTimes },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Send reminder times too", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = withTimes,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(checkedTrackColor = Nomi.Success, uncheckedThumbColor = Nomi.Muted, uncheckedTrackColor = Nomi.White, uncheckedBorderColor = Nomi.Muted),
+                )
+            }
+        }
+        if (n > ShareCodec.MAX_THOUGHTS) {
+            Text("A link holds ${ShareCodec.MAX_THOUGHTS} thoughts, so the first ${ShareCodec.MAX_THOUGHTS} go.", style = MaterialTheme.typography.bodySmall)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tasks = picked.filter { it.kind == Kind.TASK }.map { it.id }.toSet()
+            val doneButton: @Composable () -> Unit = {
+                SoftIconButton(Icons.Check, "Mark ${tasks.size} done", onClick = { if (tasks.isNotEmpty()) selection.done(tasks) })
+            }
+            val deleteButton: @Composable () -> Unit = {
+                SoftIconButton(Icons.Trash, "Delete $n", onClick = { if (ids.isNotEmpty()) selection.delete(ids) })
+            }
+            val shareButton: @Composable RowScope.() -> Unit = {
+                ClayButton(
+                    if (n == 0) "Pick some first" else "Share $n ${if (n == 1) "thought" else "thoughts"}",
+                    onClick = { selection.share(ids, withTimes) },
+                    enabled = n > 0,
+                    modifier = Modifier.weight(1f),
+                    leading = { Icon(Icons.Share, contentDescription = null, tint = Nomi.Cocoa, modifier = Modifier.size(20.dp)) },
+                )
+            }
+            if (env.hand == Hand.LEFT) {
+                shareButton()
+                deleteButton()
+                doneButton()
+            } else {
+                doneButton()
+                deleteButton()
+                shareButton()
+            }
+        }
     }
 }
 
@@ -235,10 +411,84 @@ private fun EmptyList() {
 /** What a row can do. Kept together so both views behave the same. */
 private class RowActions(
     val env: PanelEnv,
-    val open: (Long) -> Unit,
+    private val onOpen: (Long) -> Unit,
     val toggle: (Long, Boolean) -> Unit,
     val delete: (Long) -> Unit,
-)
+    val selection: SelectionActions?,
+    val lift: LiftActions?,
+) {
+    val picking: Boolean get() = selection?.selected != null
+
+    fun isPicked(t: Thought) = selection?.selected?.contains(t.id) == true
+
+    /** Tapping a row opens it, or picks it while picking. */
+    fun open(id: Long) {
+        val sel = selection?.selected
+        if (sel == null) {
+            onOpen(id)
+            return
+        }
+        val t = env.thoughts.firstOrNull { it.id == id } ?: return
+        if (t.isPrivate || t.isDone) return
+        selection.set(if (id in sel) sel - id else sel + id)
+    }
+}
+
+/** The tick, or while picking, a round checkbox. Private thoughts cannot be picked. */
+@Composable
+private fun RowTick(t: Thought, a: RowActions) {
+    if (!a.picking) {
+        TickCircle(t.isDone, t.text, onToggle = { a.toggle(t.id, !t.isDone) })
+        return
+    }
+    val on = a.isPicked(t)
+    val can = !t.isPrivate
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(enabled = can, role = Role.Checkbox) { a.open(t.id) }
+            .semantics {
+                contentDescription = (if (on) "Picked: " else "Pick: ") + if (t.isPrivate) "private thought" else t.text
+                stateDescription = if (on) "Picked" else "Not picked"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(26.dp)
+                .alpha(if (can) 1f else 0.35f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (on) Nomi.Star else Nomi.White)
+                .border(2.5.dp, if (on) Nomi.Cocoa else Nomi.Muted, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (on) Icon(Icons.Check, contentDescription = null, tint = Nomi.Cocoa, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/**
+ * Holding a row lifts it: drag it up into Nomi, down onto a time, or let go to pick it.
+ * The row stays behind, faded, until the card is dropped.
+ */
+@Composable
+private fun Liftable(t: Thought, a: RowActions, content: @Composable () -> Unit) {
+    val lift = a.lift
+    if (lift == null || a.picking || t.isDone || !a.env.private.canRead(t)) {
+        content()
+        return
+    }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestThought by rememberUpdatedState(t)
+    val latestLift by rememberUpdatedState(lift)
+    Box(
+        Modifier
+            .onGloballyPositioned { coords = it }
+            .liftable(t.id, { latestThought }, { latestLift }) { coords }
+            .alpha(if (lift.state.thought?.id == t.id) 0.25f else 1f)
+    ) { content() }
+}
 
 // ---------- Simple ----------
 
@@ -246,7 +496,7 @@ private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowA
     val tasks = listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME).flatMap { groups[it].orEmpty() }
     items(tasks, key = { it.id }) { t ->
         Column {
-            SwipeRow(t, a, background = Nomi.White) { SimpleRow(t, a) }
+            Liftable(t, a) { SwipeRow(t, a, background = Nomi.White) { SimpleRow(t, a) } }
             HorizontalDivider(color = Color(0xFFEEF2F6))
         }
     }
@@ -255,20 +505,24 @@ private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowA
     if (notes.isNotEmpty()) {
         item(key = "notes-label") { SectionLabel("Notes", modifier = Modifier.padding(top = 14.dp, bottom = 6.dp).semantics { heading() }) }
         items(notes, key = { it.id }) { n ->
-            SwipeRow(n, a, background = Nomi.White) {
-                if (!a.env.private.canRead(n)) {
-                    LockedRow(n, a, compact = true)
-                } else {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(onClickLabel = "Open") { a.open(n.id) }
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Box(Modifier.width(3.dp).heightIn(min = 24.dp).background(if (n.isPrivate) Nomi.Caramel else Nomi.Star))
-                        Spacer(Modifier.width(12.dp))
-                        Text(n.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        if (n.isPrivate) PrivateMark()
+            Liftable(n, a) {
+                SwipeRow(n, a, background = Nomi.White) {
+                    if (!a.env.private.canRead(n)) {
+                        LockedRow(n, a, compact = true)
+                    } else {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(onClickLabel = if (a.picking) "Pick" else "Open") { a.open(n.id) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.width(3.dp).heightIn(min = 24.dp).background(if (n.isPrivate) Nomi.Caramel else Nomi.Star))
+                            Spacer(Modifier.width(12.dp))
+                            Text(n.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            if (n.isPrivate) PrivateMark()
+                            if (a.picking) RowTick(n, a)
+                        }
                     }
                 }
             }
@@ -286,13 +540,13 @@ private fun SimpleRow(t: Thought, a: RowActions) {
     val env = a.env
     val late = t.isOverdue(env.now)
     val soon = t.remindAt?.toLocalDate() == env.now.toLocalDate()
-    HandRow(env.hand, tick = { TickCircle(t.isDone, t.text, onToggle = { a.toggle(t.id, !t.isDone) }) }) {
+    HandRow(env.hand, tick = { RowTick(t, a) }) {
         NomiPicture(NomiArt.icon(t.flavour, t.kind), 40.dp, Modifier.alpha(if (t.isDone) 0.45f else 1f))
         Spacer(Modifier.width(8.dp))
         Column(
             Modifier
                 .weight(1f)
-                .clickable(onClickLabel = "Open") { a.open(t.id) }
+                .clickable(onClickLabel = if (a.picking) "Pick" else "Open") { a.open(t.id) }
                 .padding(top = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -397,7 +651,7 @@ private fun PrivateMark() {
 @Composable
 private fun SwipeRow(t: Thought, a: RowActions, background: Color, content: @Composable () -> Unit) {
     val locked = !a.env.private.canRead(t)
-    if (locked) {
+    if (locked || a.picking) {
         content()
         return
     }
@@ -541,7 +795,7 @@ private fun LazyListScope.detailedItems(groups: Map<Group, List<Thought>>, a: Ro
         }
         items(list, key = { it.id }) { t ->
             val isNote = t.kind == Kind.NOTE
-            SwipeRow(t, a, background = Color.Transparent) { DetailedCard(t, a, if (isNote) Nomi.Dough else Nomi.White) }
+            Liftable(t, a) { SwipeRow(t, a, background = Color.Transparent) { DetailedCard(t, a, if (isNote) Nomi.Dough else Nomi.White) } }
         }
     }
     doneSection(groups[Group.DONE].orEmpty(), a)
@@ -571,11 +825,12 @@ private fun DetailedCard(t: Thought, a: RowActions, card: Color) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(card)
-            .clickable(onClickLabel = "Open") { a.open(t.id) }
+            .then(if (a.isPicked(t)) Modifier.border(2.dp, Nomi.Cocoa, RoundedCornerShape(22.dp)) else Modifier)
+            .clickable(onClickLabel = if (a.picking) "Pick" else "Open") { a.open(t.id) }
             .padding(start = if (env.hand == Hand.LEFT) 4.dp else 10.dp, end = if (env.hand == Hand.LEFT) 10.dp else 4.dp, top = 10.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        val tick: @Composable () -> Unit = { if (!isNote) TickCircle(t.isDone, t.text, onToggle = { a.toggle(t.id, !t.isDone) }) }
+        val tick: @Composable () -> Unit = { if (!isNote || a.picking) RowTick(t, a) }
         if (env.hand == Hand.LEFT) tick()
         NomiPicture(NomiArt.icon(t.flavour, t.kind), 44.dp)
         Spacer(Modifier.width(8.dp))

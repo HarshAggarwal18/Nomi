@@ -225,7 +225,7 @@ fun Pill(text: String, background: Color, ink: Color, modifier: Modifier = Modif
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelSmall, color = ink)
+        Text(text, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -247,6 +247,10 @@ object Icons {
     val Mic: ImageVector = stroke("mic", "M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3M6 11.5a6 6 0 0 0 12 0M12 17.5V20", width = 2.2f)
     val Send: ImageVector = stroke("send", "M12 19V5M6 11l6-6 6 6", width = 2.8f)
     val Down: ImageVector = stroke("down", "M6 9l6 6 6-6")
+    val Money: ImageVector = stroke("money", "M3.5 7.5h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15zM3.5 7.5l11-3.5v3.5M15.5 13.5h2", width = 2.2f)
+    val Select: ImageVector = stroke("select", "M4 6.5l1.8 1.8L9 5M12 7h8M4 13.5l1.8 1.8L9 12M12 14h8M12 20h8M4.5 20h3", width = 2.2f)
+    val Share: ImageVector = stroke("share", "M12 15V4M7.5 8.5L12 4l4.5 4.5M5 13v6.5h14V13", width = 2.2f)
+    val Grip: ImageVector = stroke("grip", "M6 12l6-6M6 18l12-12M12 18l6-6", width = 2.4f)
     val Keyboard: ImageVector = stroke("keyboard", "M3 7h18v11H3zM7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14.5h8", width = 2.2f)
 
     private fun stroke(name: String, pathData: String, width: Float = 2.5f): ImageVector =

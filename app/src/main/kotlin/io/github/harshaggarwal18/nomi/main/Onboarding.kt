@@ -82,7 +82,7 @@ fun Onboarding(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (step) {
-                0 -> Welcome(onNext = { step = 1 })
+                0 -> Welcome(onNext = { step = 1 }, onRestore = actions.restoreBackup)
                 1 -> ChooseView(onPick = onPickView, onPickHand = onPickHand, onNext = { step = 2 })
                 else -> Permissions(access, actions, onFinish)
             }
@@ -135,18 +135,30 @@ private fun Sheet(
 }
 
 @Composable
-private fun Welcome(onNext: () -> Unit) {
+private fun Welcome(onNext: () -> Unit, onRestore: () -> Unit) {
     Sheet(
         picture = NomiArt.faceHappy,
         title = "Hi, I'm Nomi",
         body = "A little cloud that floats at the edge of your screen and eats your thoughts before they slip away.",
     ) {
         Hint("Tap me", "see everything you've told me")
-        Hint("Shake me", "type a new thought")
+        Hint("Shake me", "jot a quick note")
         Hint("Hold me and talk", "let go and I'll write it down")
-        Hint("Drag me to ✕", "send me to rest")
+        Hint("Push me into the edge", "I'll peek with one eye")
         Spacer(Modifier.height(4.dp))
         ClayButton("Let's go", onClick = onNext)
+        // Coming back after reinstalling: bring everything back first.
+        Text(
+            "I have a Nomi backup file",
+            style = MaterialTheme.typography.labelLarge,
+            color = Nomi.Caramel,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRestore)
+                .padding(vertical = 14.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 

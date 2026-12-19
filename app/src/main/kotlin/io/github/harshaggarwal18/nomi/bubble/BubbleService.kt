@@ -67,8 +67,9 @@ import kotlin.math.hypot
 /**
  * Keeps Nomi floating over other apps.
  *
- * Tap: your list (or typing, if chosen in settings). Shake: type. Hold: talk, and let go
- * to save. Drag: move, then snap to the nearest edge. Drop on the X at the bottom: hide.
+ * Tap: your list (or typing, if chosen in settings). Shake: a quick note. Hold: talk, and let
+ * go to save. Drag: move, then snap to the nearest edge. Push it past an edge: it docks and
+ * peeks with one eye until tapped. Drop on the X at the bottom: hide.
  *
  * Nomi never moves when the panel opens: it fades out where it is, so your thumb finds it
  * in the same place afterwards. While you hold it to talk it stays on screen.
@@ -102,6 +103,11 @@ class BubbleService : Service() {
     private var holdingSurprise = false
     private var nudging = false
     private var sizePx = 0
+    /** Pushed into an edge to peek: -1 left, 1 right, 0 not docked. */
+    private var docked = 0
+    private var dockedAtDown = 0
+    /** Peeking further out, because something is due. */
+    private var peekWide = false
 
     private val holdCheck = Runnable { handle(classifier.onHoldTimer(SystemClock.uptimeMillis())) }
 
@@ -147,7 +153,7 @@ class BubbleService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // Screen rotated or resized: put Nomi back on a side edge, inside the screen.
-        handler.postDelayed({ snapToEdge(animate = false) }, 300)
+        handler.postDelayed({ placeAtEdge() }, 300)
     }
 
     // ---------- Building the windows ----------
@@ -172,12 +178,13 @@ class BubbleService : Service() {
             x = if (savedX >= 0) savedX else if (left) margin() else screen.width() - sizePx - margin()
             y = if (savedY >= 0) savedY else (screen.height() * 0.62f).toInt()
         }
+        docked = graph.settings.dockedSide
         view.setOnTouchListener { _, e -> onTouch(e); true }
         view.setAccessibilityActions(onType = { openType() }, onTalk = { openVoice() })
         view.setOnClickListener { onTap() } // for TalkBack's double tap
         wm.addView(view, params)
         bubble = view
-        handler.post { snapToEdge(animate = false) }
+        handler.post { placeAtEdge() }
     }
 
     private fun notification(): Notification {
@@ -261,10 +268,11 @@ class BubbleService : Service() {
         if (newSize != sizePx) {
             sizePx = newSize
             view.setSize(newSize)
-            handler.post { snapToEdge(animate = false) }
+            handler.post { placeAtEdge() }
         }
         view.setResting(NomiArt.resting(Board.restingFace(thoughts, now, quietHours = false)))
-        view.setBadge(Board.badge(thoughts, now))
+        val badge = Board.badge(thoughts, now)
+        view.setBadge(badge)
 
         // A reminder just fired and has not been looked at yet: surprised face.
         val stillDue = due.filter { id -> thoughts.any { it.id == id && !it.isDone } }.toSet()
@@ -277,6 +285,13 @@ class BubbleService : Service() {
         } else if (holdingSurprise) {
             view.clearHold()
             holdingSurprise = false
+        }
+
+        // Docked: something due makes Nomi peek out further, badge and all.
+        val wide = badge > 0 || stillDue.isNotEmpty()
+        if (wide != peekWide) {
+            peekWide = wide
+            if (docked != 0) applyDock()
         }
 
         // Last open task just ticked off: Nomi's tummy is full.
@@ -302,6 +317,7 @@ class BubbleService : Service() {
                 snapAnimator?.cancel()
                 dragFromX = params.x
                 dragFromY = params.y
+                dockedAtDown = docked
                 handle(classifier.onDown(e.rawX, e.rawY, e.eventTime))
                 handler.postDelayed(holdCheck, classifier.holdMs)
                 bubble?.pressed(true)
@@ -341,12 +357,15 @@ class BubbleService : Service() {
                 bubble?.pressed(false)
                 buzz()
                 hideTarget()
-                moveTo(dragFromX, dragFromY, animate = true)
+                // A shake is not a move: back to where it was, docked or not.
+                if (dockedAtDown != 0) setDocked(dockedAtDown) else moveTo(dragFromX, dragFromY, animate = true)
                 openType()
             }
             BubbleGesture.DragStart -> {
                 handler.removeCallbacks(holdCheck)
                 if (graph.events.panelOpen.value) graph.events.requestClosePanel()
+                // Pulled out of the edge: whole again while it moves.
+                if (docked != 0) setDocked(0)
                 showTarget()
             }
             is BubbleGesture.DragMove -> {
@@ -358,12 +377,27 @@ class BubbleService : Service() {
             is BubbleGesture.DragEnd -> {
                 val drop = isOverTarget()
                 hideTarget()
-                if (drop) hideBubble() else snapToEdge(animate = true)
+                // Where Nomi would be if the screen edge did not stop it.
+                val intended = dragFromX + g.dx
+                val width = screen().width()
+                when {
+                    drop -> hideBubble()
+                    intended < -DOCK_PUSH * sizePx -> dock(-1)
+                    intended > width - (1 - DOCK_PUSH) * sizePx -> dock(1)
+                    else -> snapToEdge(animate = true)
+                }
             }
         }
     }
 
     private fun onTap() {
+        if (docked != 0) {
+            // Resting at the edge: a tap brings Nomi back out.
+            buzz()
+            setDocked(0)
+            snapToEdge(animate = true)
+            return
+        }
         if (graph.events.panelOpen.value) {
             graph.events.requestClosePanel()
         } else {
@@ -427,6 +461,47 @@ class BubbleService : Service() {
     }
 
     // ---------- Position ----------
+
+    /** On start or after rotating: docked stays docked, otherwise snap to the nearest side. */
+    private fun placeAtEdge() {
+        if (docked != 0) applyDock() else snapToEdge(animate = false)
+    }
+
+    /** Pushed past an edge: tuck Nomi in so only one eye peeks out. */
+    private fun dock(side: Int) {
+        buzz()
+        setDocked(side)
+        if (!graph.settings.dockTipShown) {
+            graph.settings.dockTipShown = true
+            Toast.makeText(this, "Nomi is resting at the edge. Tap it to bring it back.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun setDocked(side: Int) {
+        docked = side
+        graph.settings.dockedSide = side
+        applyDock()
+    }
+
+    private fun applyDock() {
+        val view = bubble ?: return
+        snapAnimator?.cancel()
+        val s = screen()
+        val i = insets()
+        if (docked == 0) {
+            params.width = WindowManager.LayoutParams.WRAP_CONTENT
+            view.peek(0, 0)
+            params.x = params.x.coerceIn(margin(), s.width() - sizePx - margin())
+        } else {
+            val visible = (sizePx * if (peekWide) 0.62f else 0.5f).toInt()
+            params.width = visible
+            params.x = if (docked < 0) 0 else s.width() - visible
+            view.peek(docked, sizePx - visible)
+        }
+        params.y = params.y.coerceIn(i.top + margin(), (s.height() - i.bottom - sizePx - margin()).coerceAtLeast(i.top + margin()))
+        graph.settings.bubbleY = params.y
+        runCatching { wm.updateViewLayout(view, params) }
+    }
 
     private fun snapToEdge(animate: Boolean) {
         val s = screen()
@@ -609,6 +684,9 @@ class BubbleService : Service() {
 
     companion object {
         private const val ACTION_HIDE = "io.github.harshaggarwal18.nomi.HIDE_BUBBLE"
+
+        /** How far past the edge (as a share of Nomi's size) a push must go to dock. */
+        private const val DOCK_PUSH = 0.3f
 
         fun start(context: Context) {
             if (!Settings.canDrawOverlays(context)) return

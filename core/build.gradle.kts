@@ -16,5 +16,8 @@ kotlin {
 }
 
 dependencies {
+    // Provided by Android at run time; see libs.versions.toml.
+    compileOnly(libs.org.json)
+    testImplementation(libs.org.json)
     testImplementation(libs.junit)
 }

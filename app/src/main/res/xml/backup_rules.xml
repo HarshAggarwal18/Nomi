@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Back up notes and settings with Android's own backup, so a new phone keeps them. -->
+<!--
+  Android's own backup (Android 11 and older). "." takes every database file, including the
+  write-ahead log (nomi.db-wal) that holds the newest changes; nomi.db alone could miss them.
+-->
 <full-backup-content>
-    <include domain="database" path="nomi.db" />
+    <include domain="database" path="." />
     <include domain="sharedpref" path="." />
 </full-backup-content>

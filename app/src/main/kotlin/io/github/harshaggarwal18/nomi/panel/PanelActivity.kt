@@ -35,6 +35,9 @@ class PanelActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
     private var closeAfterSave by mutableStateOf(false)
 
+    /** Settings › turn off the Money lock: only once the fingerprint check has passed. */
+    private var lockOffPending = false
+
     private lateinit var voice: Voice
     private lateinit var lock: PrivateLock
 
@@ -93,6 +96,7 @@ class PanelActivity : FragmentActivity() {
                     voice = voice,
                     onStartVoice = ::startVoice,
                     closeAfterSave = closeAfterSave,
+                    onShare = ::share,
                 )
             }
         }
@@ -140,7 +144,22 @@ class PanelActivity : FragmentActivity() {
             }
             MODE_TYPE -> {
                 closeAfterSave = true
-                navigate(PanelScreen.List(typing = true))
+                navigate(PanelScreen.Note(from = intent.getStringExtra(EXTRA_FROM)))
+            }
+            MODE_RESIZE -> {
+                closeAfterSave = false
+                navigate(PanelScreen.Resize)
+            }
+            MODE_MONEY -> {
+                closeAfterSave = false
+                lockOffPending = intent.getBooleanExtra(EXTRA_LOCK_OFF, false) && graph.settings.current.moneyLocked
+                if (lockOffPending) unlocked = false // ask now, even if unlocked earlier
+                navigate(PanelScreen.Money)
+            }
+            MODE_INCOMING -> {
+                closeAfterSave = false
+                val payload = intent.getStringExtra(EXTRA_PAYLOAD)
+                navigate(if (payload != null) PanelScreen.Incoming(payload) else PanelScreen.List())
             }
             else -> {
                 closeAfterSave = false
@@ -172,14 +191,22 @@ class PanelActivity : FragmentActivity() {
     }
 
     private fun unlock(then: () -> Unit) {
+        val next = {
+            if (lockOffPending) {
+                lockOffPending = false
+                graph.settings.update { it.copy(moneyLocked = false) }
+                Toast.makeText(this, "Money lock is off.", Toast.LENGTH_SHORT).show()
+            }
+            then()
+        }
         when {
-            unlocked -> then()
+            unlocked -> next()
             !lock.canUse() -> {
                 // No screen lock on the phone: there is nothing to check against, and hiding
                 // the thoughts for good would lose them. Show them, and say why.
                 unlocked = true
                 Toast.makeText(this, "No screen lock is set, so private thoughts can't be locked.", Toast.LENGTH_LONG).show()
-                then()
+                next()
             }
             else -> {
                 systemDialog = true
@@ -187,15 +214,23 @@ class PanelActivity : FragmentActivity() {
                     onUnlocked = {
                         systemDialog = false
                         unlocked = true
-                        if (!finishIfHidden()) then()
+                        if (!finishIfHidden()) next()
                     },
                     onFailed = { message ->
                         systemDialog = false
+                        lockOffPending = false
                         if (!finishIfHidden()) message?.let { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
                     },
                 )
             }
         }
+    }
+
+    /** Hands the share message to the phone's share sheet. The panel closes behind it. */
+    private fun share(message: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+        runCatching { startActivity(Intent.createChooser(send, "Share thoughts")) }
+            .onFailure { Toast.makeText(this, "No app here can share text.", Toast.LENGTH_SHORT).show() }
     }
 
     /** If the person left while a system dialog was up, close now rather than linger unseen. */
@@ -210,6 +245,12 @@ class PanelActivity : FragmentActivity() {
         private const val MODE_LIST = "list"
         private const val MODE_TYPE = "type"
         private const val MODE_VOICE = "voice"
+        private const val MODE_RESIZE = "resize"
+        private const val MODE_MONEY = "money"
+        private const val MODE_INCOMING = "incoming"
+        private const val EXTRA_FROM = "from"
+        private const val EXTRA_PAYLOAD = "payload"
+        private const val EXTRA_LOCK_OFF = "lock_off"
 
         private fun intent(context: Context, mode: String): Intent =
             Intent(context, PanelActivity::class.java)
@@ -219,8 +260,18 @@ class PanelActivity : FragmentActivity() {
         /** Tap Nomi: the list, with the typing box closed. */
         fun listIntent(context: Context): Intent = intent(context, MODE_LIST)
 
-        /** Shake Nomi: straight to typing. */
-        fun typeIntent(context: Context): Intent = intent(context, MODE_TYPE)
+        /** Shake Nomi: the small thinking note. [from] names the app that shared the words, if any. */
+        fun typeIntent(context: Context, from: String? = null): Intent = intent(context, MODE_TYPE).putExtra(EXTRA_FROM, from)
+
+        /** Settings › Panel size: fit the panel to your thumb. */
+        fun resizeIntent(context: Context): Intent = intent(context, MODE_RESIZE)
+
+        /** Money: who owes whom. */
+        fun moneyIntent(context: Context, turnOffLock: Boolean = false): Intent =
+            intent(context, MODE_MONEY).putExtra(EXTRA_LOCK_OFF, turnOffLock)
+
+        /** A friend's share link, to pick which thoughts to add. */
+        fun incomingIntent(context: Context, payload: String): Intent = intent(context, MODE_INCOMING).putExtra(EXTRA_PAYLOAD, payload)
 
         /** Hold Nomi: listen while held. */
         fun voiceIntent(context: Context): Intent = intent(context, MODE_VOICE)
