@@ -97,9 +97,9 @@ GitHub Actions runs the tests, Android lint and the APK build on every push.
 
 ## Releasing
 
-1. Update `versionCode` and `versionName` in `app/build.gradle.kts`, and add a section for the version to [CHANGELOG.md](CHANGELOG.md).
-2. Push a matching tag, for example `git tag v0.2.0 && git push origin v0.2.0`.
-3. The [Release workflow](.github/workflows/release.yml) runs the tests, builds a shrunk release APK and publishes it with the changelog notes and a SHA-256 checksum.
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and add a `## 0.2.0 (date)` section to [CHANGELOG.md](CHANGELOG.md).
+2. Push to `main`.
+3. The [Release workflow](.github/workflows/release.yml) sees there is no release for that version yet. It runs the tests, builds a shrunk release APK, creates the tag (for example `v0.2.0`) and publishes the release with the changelog notes and a SHA-256 checksum. You can also start it from the Actions tab.
 
 Releases are signed with the key in the repository secrets `NOMI_KEYSTORE_BASE64`, `NOMI_KEYSTORE_PASSWORD`, `NOMI_KEY_ALIAS` and `NOMI_KEY_PASSWORD`. Without them, the workflow signs with a temporary key and marks the release as a test build. Keep the keystore file and passwords private and backed up: Android only installs an update if it is signed with the same key.
 

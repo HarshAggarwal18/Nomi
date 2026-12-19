@@ -1,12 +1,23 @@
 name: Release
 
-# Push a tag like v0.2.0 (matching versionName in app/build.gradle.kts) to publish a release.
+# Publishes a release whenever versionName in app/build.gradle.kts names a version that has no
+# release yet. So to release: bump versionName, add a CHANGELOG.md section, push to main.
+# GitHub creates the matching tag (for example v0.2.0) itself. Can also be started by hand.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths:
+      - app/build.gradle.kts
+      - CHANGELOG.md
+      - .github/workflows/release.yml
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -22,18 +33,30 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Check the tag matches the app version
+      - name: Find the version to release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version in app/build.gradle.kts"
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists, nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif ! grep -q "^## $version " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $version (date)' section. Add one to release $tag."
             exit 1
+          else
+            echo "Releasing $tag"
           fi
 
       - name: Unit and screenshot tests
+        if: steps.version.outputs.skip != 'true'
         run: ./gradlew test
 
       - name: Load the signing key
+        if: steps.version.outputs.skip != 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.NOMI_KEYSTORE_BASE64 }}
         run: |
@@ -47,6 +70,7 @@ jobs:
           fi
 
       - name: Build the release APK
+        if: steps.version.outputs.skip != 'true'
         env:
           NOMI_KEYSTORE_PASSWORD: ${{ secrets.NOMI_KEYSTORE_PASSWORD }}
           NOMI_KEY_ALIAS: ${{ secrets.NOMI_KEY_ALIAS }}
@@ -54,22 +78,28 @@ jobs:
         run: ./gradlew assembleRelease
 
       - name: Write the release notes
+        if: steps.version.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           # The section of CHANGELOG.md for this version, without its heading.
-          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
+          awk -v v="${TAG#v}" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
           if [ "$SIGNED_WITH" = debug ]; then
             printf '\n> **Test build.** This APK is signed with a temporary key. If an earlier Nomi is installed, uninstall it first.\n' >> notes.md
           fi
           cat notes.md
 
       - name: Publish the release
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          apk="Nomi-${GITHUB_REF_NAME}.apk"
+          apk="Nomi-${TAG}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           sha256sum "$apk" > "$apk.sha256"
           prerelease=""
-          case "$GITHUB_REF_NAME" in v0.*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" \
-            --title "Nomi $GITHUB_REF_NAME" --notes-file notes.md $prerelease
+          case "$TAG" in v0.*) prerelease="--prerelease" ;; esac
+          # Creates the tag on this commit too.
+          gh release create "$TAG" "$apk" "$apk.sha256" --target "$GITHUB_SHA" \
+            --title "Nomi $TAG" --notes-file notes.md $prerelease
