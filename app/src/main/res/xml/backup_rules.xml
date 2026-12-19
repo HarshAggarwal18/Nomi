@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Back up notes and settings with Android's own backup, so a new phone keeps them. -->
+<full-backup-content>
+    <include domain="database" path="nomi.db" />
+    <include domain="sharedpref" path="." />
+</full-backup-content>

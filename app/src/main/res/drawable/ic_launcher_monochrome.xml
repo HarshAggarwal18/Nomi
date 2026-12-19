@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ themed icon: Nomi's cloud outline, tinted by the wallpaper colours. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_stat_nomi"
+    android:inset="28%" />

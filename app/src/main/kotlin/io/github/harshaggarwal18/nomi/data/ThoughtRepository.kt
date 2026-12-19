@@ -1,0 +1,98 @@
+package io.github.harshaggarwal18.nomi.data
+
+import io.github.harshaggarwal18.nomi.core.Flavour
+import io.github.harshaggarwal18.nomi.core.Kind
+import io.github.harshaggarwal18.nomi.core.Thought
+import io.github.harshaggarwal18.nomi.reminders.ReminderScheduler
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
+
+/** The one place that changes thoughts. It keeps reminders in step with the database. */
+class ThoughtRepository(
+    private val dao: ThoughtDao,
+    private val reminders: ReminderScheduler,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    val live: Flow<List<Thought>> = dao.observeLive().map { rows -> rows.map { it.toThought() } }
+    val deleted: Flow<List<Thought>> = dao.observeDeleted().map { rows -> rows.map { it.toThought() } }
+
+    suspend fun get(id: Long): Thought? = dao.get(id)?.toThought()
+
+    suspend fun add(text: String, kind: Kind, flavour: Flavour?, remindAt: LocalDateTime?): Long {
+        val now = clock()
+        val id = dao.insert(
+            ThoughtEntity(
+                text = text.trim(),
+                kind = kind.name,
+                flavour = flavour?.name,
+                remindAt = remindAt?.toMillis(),
+                createdAt = now,
+                updatedAt = now,
+                doneAt = null,
+                deletedAt = null,
+            )
+        )
+        remindAt?.let { reminders.schedule(id, it.toMillis()) }
+        return id
+    }
+
+    suspend fun edit(id: Long, text: String, kind: Kind, flavour: Flavour?, remindAt: LocalDateTime?) {
+        val row = dao.get(id) ?: return
+        dao.update(
+            row.copy(
+                text = text.trim(),
+                kind = kind.name,
+                flavour = flavour?.name,
+                remindAt = remindAt?.toMillis(),
+                updatedAt = clock(),
+            )
+        )
+        reminders.cancel(id)
+        if (remindAt != null && row.doneAt == null) reminders.schedule(id, remindAt.toMillis())
+    }
+
+    suspend fun setDone(id: Long, done: Boolean) {
+        val now = clock()
+        dao.setDone(id, if (done) now else null, now)
+        if (done) {
+            reminders.cancel(id)
+        } else {
+            dao.get(id)?.remindAt?.takeIf { it > now }?.let { reminders.schedule(id, it) }
+        }
+    }
+
+    suspend fun setReminder(id: Long, at: LocalDateTime?) {
+        dao.setReminder(id, at?.toMillis(), clock())
+        reminders.cancel(id)
+        at?.let { reminders.schedule(id, it.toMillis()) }
+    }
+
+    suspend fun snooze(id: Long, minutes: Long = 15) {
+        val at = clock() + TimeUnit.MINUTES.toMillis(minutes)
+        dao.setReminder(id, at, clock())
+        reminders.schedule(id, at)
+    }
+
+    /** Moves a thought to Recently deleted. [restore] brings it back. */
+    suspend fun delete(id: Long) {
+        dao.setDeleted(id, clock(), clock())
+        reminders.cancel(id)
+    }
+
+    suspend fun restore(id: Long) {
+        dao.setDeleted(id, null, clock())
+        dao.get(id)?.let { row ->
+            if (row.doneAt == null) row.remindAt?.takeIf { it > clock() }?.let { reminders.schedule(id, it) }
+        }
+    }
+
+    suspend fun purgeOld(days: Long = 30) {
+        dao.purgeDeletedBefore(clock() - TimeUnit.DAYS.toMillis(days))
+    }
+
+    suspend fun rescheduleAll() {
+        dao.upcomingReminders(clock()).forEach { row -> row.remindAt?.let { reminders.schedule(row.id, it) } }
+    }
+}

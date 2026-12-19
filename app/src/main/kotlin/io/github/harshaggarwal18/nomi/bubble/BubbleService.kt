@@ -1,0 +1,570 @@
+package io.github.harshaggarwal18.nomi.bubble
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.toColorInt
+import io.github.harshaggarwal18.nomi.NomiEvent
+import io.github.harshaggarwal18.nomi.R
+import io.github.harshaggarwal18.nomi.core.Board
+import io.github.harshaggarwal18.nomi.core.BubbleGesture
+import io.github.harshaggarwal18.nomi.core.BubbleGestureClassifier
+import io.github.harshaggarwal18.nomi.core.EdgeSnap
+import io.github.harshaggarwal18.nomi.core.Group
+import io.github.harshaggarwal18.nomi.core.Moment
+import io.github.harshaggarwal18.nomi.core.Motion
+import io.github.harshaggarwal18.nomi.core.Thought
+import io.github.harshaggarwal18.nomi.graph
+import io.github.harshaggarwal18.nomi.main.MainActivity
+import io.github.harshaggarwal18.nomi.panel.PanelActivity
+import io.github.harshaggarwal18.nomi.reminders.Notifications
+import io.github.harshaggarwal18.nomi.ui.NomiArt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+import kotlin.math.hypot
+
+/**
+ * Keeps Nomi floating over other apps.
+ *
+ * Tap: your list. Shake or hold: quick add. Drag: move, then snap to the nearest edge.
+ * Drop on the X at the bottom: hide.
+ *
+ * Battery: nothing here runs on a timer. Nomi redraws only when your thoughts change, a
+ * reminder fires, or you touch it.
+ */
+class BubbleService : Service() {
+
+    private lateinit var wm: WindowManager
+    private var bubble: BubbleView? = null
+    private lateinit var params: WindowManager.LayoutParams
+    private var target: View? = null
+    private var toast: View? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var classifier: BubbleGestureClassifier
+
+    private var dragFromX = 0
+    private var dragFromY = 0
+    private var overTarget = false
+    private var parked: Pair<Int, Int>? = null
+    private var snapAnimator: ValueAnimator? = null
+
+    private val dueReminders = MutableStateFlow<Set<Long>>(emptySet())
+    private var lastOpen = -1
+    private var holdingSurprise = false
+    private var nudging = false
+    private var sizePx = 0
+
+    private val holdCheck = Runnable { handle(classifier.onHoldTimer(SystemClock.uptimeMillis())) }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        // Must be called promptly after startForegroundService, even if we stop right away.
+        ServiceCompat.startForeground(
+            this,
+            Notifications.BUBBLE_ID,
+            notification(),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
+        )
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+        wm = getSystemService(WindowManager::class.java)
+        classifier = BubbleGestureClassifier(touchSlopPx = dp(10).toFloat(), minSwingPx = dp(24).toFloat())
+        addBubble()
+        observe()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_HIDE) {
+            graph.settings.update { it.copy(bubbleOn = false) }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        handler.removeCallbacksAndMessages(null)
+        snapAnimator?.cancel()
+        listOfNotNull(bubble, target, toast).forEach { runCatching { wm.removeView(it) } }
+        bubble = null
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Screen rotated or resized: put Nomi back on a side edge, inside the screen.
+        handler.postDelayed({ snapToEdge(animate = false) }, 300)
+    }
+
+    // ---------- Building the windows ----------
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addBubble() {
+        sizePx = dp(graph.settings.current.bubbleSize.dp)
+        val view = BubbleView(this, sizePx)
+        val screen = screen()
+        val savedX = graph.settings.bubbleX
+        val savedY = graph.settings.bubbleY
+        params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = if (savedX >= 0) savedX else screen.width() - sizePx - margin()
+            y = if (savedY >= 0) savedY else screen.height() / 3
+        }
+        view.setOnTouchListener { _, e -> onTouch(e); true }
+        view.setAccessibilityAdd { openCapture() }
+        view.setOnClickListener { onTap() } // for TalkBack's double tap
+        wm.addView(view, params)
+        bubble = view
+        handler.post { snapToEdge(animate = false) }
+    }
+
+    private fun notification(): Notification {
+        val openApp = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val openList = PendingIntent.getActivity(
+            this, 2, PanelActivity.listIntent(this),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val hide = PendingIntent.getService(
+            this, 3, Intent(this, BubbleService::class.java).setAction(ACTION_HIDE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, Notifications.CHANNEL_BUBBLE)
+            .setSmallIcon(R.drawable.ic_stat_nomi)
+            .setContentTitle(getString(R.string.bubble_notification_title))
+            .setContentText(getString(R.string.bubble_notification_text))
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setContentIntent(openApp)
+            .addAction(0, getString(R.string.action_open_list), openList)
+            .addAction(0, getString(R.string.action_hide), hide)
+            .build()
+    }
+
+    // ---------- Reacting to data ----------
+
+    private fun observe() {
+        val graph = graph
+        scope.launch {
+            combine(graph.repo.live, graph.settings.state, dueReminders) { thoughts, settings, due -> Triple(thoughts, settings, due) }
+                .collect { (thoughts, settings, due) -> render(thoughts, settings.bubbleSize.dp, due) }
+        }
+        scope.launch {
+            graph.events.events.collect { event ->
+                when (event) {
+                    is NomiEvent.Saved -> {
+                        bubble?.play(Moment.EATING, motion())
+                        showSavedToast(event)
+                    }
+                    is NomiEvent.ReminderDue -> {
+                        val motion = motion()
+                        if (motion.allows(Moment.SAD)) {
+                            // Lively and Calm: a short "don't forget me" animation, then the surprised face.
+                            nudging = true
+                            bubble?.play(Moment.SAD, motion) {
+                                nudging = false
+                                if (dueReminders.value.isNotEmpty()) {
+                                    bubble?.hold(NomiArt.faceSurprised)
+                                    holdingSurprise = true
+                                }
+                            }
+                        }
+                        dueReminders.value = dueReminders.value + event.id
+                        bubble?.bounce()
+                    }
+                    NomiEvent.AllDone -> bubble?.play(Moment.FULL, motion())
+                    NomiEvent.HideBubble -> stopSelf()
+                }
+            }
+        }
+        scope.launch {
+            graph.events.panelOpen.collect { open -> if (open) parkForPanel() else unpark() }
+        }
+    }
+
+    private fun render(thoughts: List<Thought>, sizeDp: Int, due: Set<Long>) {
+        val view = bubble ?: return
+        val now = LocalDateTime.now()
+        val newSize = dp(sizeDp)
+        if (newSize != sizePx) {
+            sizePx = newSize
+            view.setSize(newSize)
+            handler.post { snapToEdge(animate = false) }
+        }
+        view.setResting(NomiArt.resting(Board.restingFace(thoughts, now, quietHours = false)))
+        view.setBadge(Board.badge(thoughts, now))
+
+        // A reminder just fired and has not been looked at yet: surprised face.
+        val stillDue = due.filter { id -> thoughts.any { it.id == id && !it.isDone } }.toSet()
+        if (stillDue != due) dueReminders.value = stillDue
+        if (nudging) {
+            // The reminder animation is playing; it sets the surprised face when it ends.
+        } else if (stillDue.isNotEmpty()) {
+            view.hold(NomiArt.faceSurprised)
+            holdingSurprise = true
+        } else if (holdingSurprise) {
+            view.clearHold()
+            holdingSurprise = false
+        }
+
+        // Last open task just ticked off: Nomi's tummy is full.
+        val groups = Board.group(thoughts, now)
+        val open = listOf(Group.OVERDUE, Group.TODAY, Group.LATER, Group.ANYTIME).sumOf { groups[it].orEmpty().size }
+        if (lastOpen > 0 && open == 0 && groups.containsKey(Group.DONE)) graph.events.emit(NomiEvent.AllDone)
+        lastOpen = open
+    }
+
+    /** Lively, Calm or Still, made still by battery saver or "remove animations". */
+    private fun motion(): Motion {
+        val chosen = graph.settings.current.motion
+        val saver = graph.settings.current.followBatterySaver && getSystemService(PowerManager::class.java).isPowerSaveMode
+        val noAnimations = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        return if (saver || noAnimations) Motion.STILL else chosen
+    }
+
+    // ---------- Touch ----------
+
+    private fun onTouch(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                snapAnimator?.cancel()
+                dragFromX = params.x
+                dragFromY = params.y
+                handle(classifier.onDown(e.rawX, e.rawY, e.eventTime))
+                handler.postDelayed(holdCheck, classifier.holdMs)
+                bubble?.pressed(true)
+            }
+            MotionEvent.ACTION_MOVE -> handle(classifier.onMove(e.rawX, e.rawY, e.eventTime))
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(holdCheck)
+                bubble?.pressed(false)
+                handle(classifier.onUp(e.rawX, e.rawY, e.eventTime))
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(holdCheck)
+                bubble?.pressed(false)
+                handle(classifier.onCancel())
+            }
+        }
+    }
+
+    private fun handle(events: List<BubbleGesture>) {
+        for (g in events) when (g) {
+            BubbleGesture.Tap -> onTap()
+            BubbleGesture.Hold -> {
+                buzz()
+                openCapture()
+            }
+            BubbleGesture.Shake -> {
+                handler.removeCallbacks(holdCheck)
+                bubble?.pressed(false)
+                buzz()
+                hideTarget()
+                moveTo(dragFromX, dragFromY, animate = true)
+                openCapture()
+            }
+            BubbleGesture.DragStart -> {
+                handler.removeCallbacks(holdCheck)
+                if (graph.events.panelOpen.value) {
+                    parked = null // the user is placing Nomi themselves
+                    graph.events.requestClosePanel()
+                }
+                showTarget()
+            }
+            is BubbleGesture.DragMove -> {
+                params.x = dragFromX + g.dx.toInt()
+                params.y = dragFromY + g.dy.toInt()
+                bubble?.let { wm.updateViewLayout(it, params) }
+                highlightTarget(isOverTarget())
+            }
+            is BubbleGesture.DragEnd -> {
+                val drop = isOverTarget()
+                hideTarget()
+                if (drop) hideBubble() else snapToEdge(animate = true)
+            }
+        }
+    }
+
+    private fun onTap() {
+        if (graph.events.panelOpen.value) {
+            graph.events.requestClosePanel()
+        } else {
+            dueReminders.value = emptySet()
+            startActivity(PanelActivity.listIntent(this))
+        }
+    }
+
+    private fun openCapture() {
+        bubble?.play(Moment.HUNGRY, motion())
+        startActivity(PanelActivity.captureIntent(this))
+    }
+
+    private fun hideBubble() {
+        graph.settings.update { it.copy(bubbleOn = false) }
+        Toast.makeText(this, "Nomi is resting. Open the app to bring it back.", Toast.LENGTH_LONG).show()
+        stopSelf()
+    }
+
+    private fun buzz() {
+        bubble?.performHapticFeedback(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
+        )
+    }
+
+    // ---------- Position ----------
+
+    private fun parkForPanel() {
+        if (parked != null) return
+        parked = params.x to params.y
+        val s = screen()
+        moveTo(s.width() - sizePx - margin(), insets().top + dp(8), animate = true, save = false)
+    }
+
+    private fun unpark() {
+        val p = parked ?: return
+        parked = null
+        moveTo(p.first, p.second, animate = true)
+    }
+
+    private fun snapToEdge(animate: Boolean) {
+        val s = screen()
+        val i = insets()
+        val x = EdgeSnap.targetX(params.x, sizePx, s.width(), margin())
+        val y = params.y.coerceIn(i.top + margin(), (s.height() - i.bottom - sizePx - margin()).coerceAtLeast(i.top + margin()))
+        moveTo(x, y, animate)
+    }
+
+    private fun moveTo(x: Int, y: Int, animate: Boolean, save: Boolean = true) {
+        val view = bubble ?: return
+        snapAnimator?.cancel()
+        if (save) {
+            graph.settings.bubbleX = x
+            graph.settings.bubbleY = y
+        }
+        if (!animate) {
+            params.x = x
+            params.y = y
+            runCatching { wm.updateViewLayout(view, params) }
+            return
+        }
+        val fromX = params.x
+        val fromY = params.y
+        snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { a ->
+                val f = a.animatedValue as Float
+                params.x = (fromX + (x - fromX) * f).toInt()
+                params.y = (fromY + (y - fromY) * f).toInt()
+                runCatching { wm.updateViewLayout(view, params) }
+            }
+            start()
+        }
+    }
+
+    // ---------- The X target for hiding ----------
+
+    private fun showTarget() {
+        if (target != null) return
+        val size = dp(64)
+        val view = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor("#E61C2541".toColorInt())
+            }
+            addView(TextView(context).apply {
+                text = "✕"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+                gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(size, size))
+            alpha = 0f
+            contentDescription = "Drop Nomi here to hide it"
+        }
+        val lp = WindowManager.LayoutParams(
+            size, size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = insets().bottom + dp(32)
+        }
+        wm.addView(view, lp)
+        view.animate().alpha(1f).setDuration(150).start()
+        target = view
+    }
+
+    private fun hideTarget() {
+        target?.let { runCatching { wm.removeView(it) } }
+        target = null
+        overTarget = false
+    }
+
+    private fun isOverTarget(): Boolean {
+        if (target == null) return false
+        val s = screen()
+        val tx = s.width() / 2f
+        val ty = s.height() - insets().bottom - dp(32) - dp(32).toFloat()
+        val bx = params.x + sizePx / 2f
+        val by = params.y + sizePx / 2f
+        return hypot(bx - tx, by - ty) < dp(80)
+    }
+
+    private fun highlightTarget(over: Boolean) {
+        if (over == overTarget) return
+        overTarget = over
+        target?.animate()?.scaleX(if (over) 1.25f else 1f)?.scaleY(if (over) 1.25f else 1f)?.setDuration(120)?.start()
+        if (over) buzz()
+    }
+
+    // ---------- "Nom! Saved" with Undo ----------
+
+    private fun showSavedToast(event: NomiEvent.Saved) {
+        toast?.let { runCatching { wm.removeView(it) } }
+        val pad = dp(14)
+        val view = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad, dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor("#1C2541".toColorInt())
+            }
+            addView(TextView(context).apply {
+                text = event.flavour?.let { "Nom! Saved to ${NomiArt.label(it)}" } ?: "Nom! Saved"
+                setTextColor("#FFF5E8".toColorInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            })
+            addView(TextView(context).apply {
+                text = "Undo"
+                setTextColor("#FFC83A".toColorInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                minHeight = dp(44)
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    scope.launch {
+                        graph.repo.delete(event.id)
+                        graph.drafts.save(event.text)
+                    }
+                    removeToast()
+                    Toast.makeText(context, "Undone. Your words are back in the draft.", Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+        val onRight = params.x + sizePx / 2 > screen().width() / 2
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or if (onRight) Gravity.END else Gravity.START
+            x = margin() + sizePx + dp(8)
+            y = params.y + sizePx / 2 - dp(24)
+        }
+        wm.addView(view, lp)
+        toast = view
+        handler.postDelayed({ removeToast() }, 4_000)
+    }
+
+    private fun removeToast() {
+        toast?.let { runCatching { wm.removeView(it) } }
+        toast = null
+    }
+
+    // ---------- Screen helpers ----------
+
+    private fun screen(): Rect =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.currentWindowMetrics.bounds
+        } else {
+            val m = resources.displayMetrics
+            Rect(0, 0, m.widthPixels, m.heightPixels)
+        }
+
+    /** Status bar and navigation bar heights, so Nomi never hides under them. */
+    private fun insets(): Rect =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val i = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout()
+            )
+            Rect(i.left, i.top, i.right, i.bottom)
+        } else {
+            Rect(0, dp(24), 0, dp(48))
+        }
+
+    private fun margin() = dp(6)
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val ACTION_HIDE = "io.github.harshaggarwal18.nomi.HIDE_BUBBLE"
+
+        fun start(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            ContextCompat.startForegroundService(context, Intent(context, BubbleService::class.java))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, BubbleService::class.java))
+        }
+    }
+}

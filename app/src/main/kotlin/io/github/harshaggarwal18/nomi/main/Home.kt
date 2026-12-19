@@ -1,0 +1,311 @@
+package io.github.harshaggarwal18.nomi.main
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.harshaggarwal18.nomi.core.Motion
+import io.github.harshaggarwal18.nomi.data.BubbleSize
+import io.github.harshaggarwal18.nomi.data.ListView
+import io.github.harshaggarwal18.nomi.graph
+import io.github.harshaggarwal18.nomi.ui.ClayButton
+import io.github.harshaggarwal18.nomi.ui.Nomi
+import io.github.harshaggarwal18.nomi.ui.NomiArt
+import io.github.harshaggarwal18.nomi.ui.NomiPicture
+import io.github.harshaggarwal18.nomi.ui.Segmented
+import io.github.harshaggarwal18.nomi.ui.SectionLabel
+import kotlinx.coroutines.launch
+
+/** What you see when you open Nomi from the app drawer: is it floating, and how it behaves. */
+@Composable
+fun Home(access: Access, actions: AccessActions) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val settings by graph.settings.state.collectAsState()
+    val live by graph.repo.live.collectAsState(initial = emptyList())
+    val deleted by graph.repo.deleted.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    var showLicenses by remember { mutableStateOf(false) }
+    var showDeleted by remember { mutableStateOf(false) }
+
+    val floating = settings.bubbleOn && access.overlay
+    val open = live.count { !it.isDone }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Nomi.Mist)
+            .systemBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Hello card
+        Card(color = Nomi.Sky) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                NomiPicture(if (floating) NomiArt.faceHappy else NomiArt.faceSleepy, 84.dp)
+                Column(Modifier.weight(1f)) {
+                    Text("Nomi", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+                    Text(
+                        when {
+                            !access.overlay -> "Can't float yet: needs one permission."
+                            floating -> if (open == 0) "Floating, and all eaten up." else "Floating, holding $open ${if (open == 1) "thought" else "thoughts"}."
+                            else -> "Resting. Switch me on to float."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Nomi.Muted,
+                    )
+                }
+            }
+            ToggleRow(
+                title = "Float on screen",
+                checked = floating,
+                enabled = access.overlay,
+                onChange = { on -> if (on) actions.startBubble() else actions.stopBubble() },
+            )
+            ClayButton("Open my list", onClick = actions.openList)
+        }
+
+        // Anything Android still needs
+        if (!access.overlay || !access.notifications || !access.exactAlarms) {
+            SectionLabel("Needs your OK")
+            if (!access.overlay) {
+                AccessRow("Float over other apps", "Needed so I can sit at the edge of your screen.", granted = false, needed = true, onClick = actions.overlay)
+            }
+            if (!access.notifications) {
+                AccessRow("Notifications", "Reminders can't reach you without this.", granted = false, onClick = actions.notifications)
+            }
+            if (!access.exactAlarms) {
+                AccessRow("Alarms & reminders", "Without this, reminders may ring a few minutes late.", granted = false, onClick = actions.exactAlarms)
+            }
+        }
+
+        SectionLabel("Your list")
+        Card {
+            Setting("List view", "Pinch the list to switch any time.") {
+                Segmented(
+                    options = ListView.entries,
+                    selected = settings.listView,
+                    label = { if (it == ListView.SIMPLE) "Simple" else "Detailed" },
+                    onSelect = { v -> graph.settings.update { it.copy(listView = v) } },
+                )
+            }
+            Setting("Quick add", "Simple is one line. Detailed adds type and flavour.") {
+                Segmented(
+                    options = ListView.entries,
+                    selected = settings.captureView,
+                    label = { if (it == ListView.SIMPLE) "Simple" else "Detailed" },
+                    onSelect = { v -> graph.settings.update { it.copy(captureView = v) } },
+                )
+            }
+        }
+
+        SectionLabel("Nomi on screen")
+        Card {
+            Setting("Size") {
+                Segmented(
+                    options = BubbleSize.entries,
+                    selected = settings.bubbleSize,
+                    label = { when (it) { BubbleSize.S -> "Small"; BubbleSize.M -> "Medium"; BubbleSize.L -> "Large" } },
+                    onSelect = { v -> graph.settings.update { it.copy(bubbleSize = v) } },
+                )
+            }
+            Setting(
+                "How Nomi moves",
+                when (settings.motion) {
+                    Motion.LIVELY -> "Plays a short animation when it eats, wakes or cheers. Each plays once, then rests."
+                    Motion.CALM -> "Still pictures, plus a small animation only when a reminder is overdue."
+                    Motion.STILL -> "Never animates. Lightest on battery."
+                },
+            ) {
+                Segmented(
+                    options = Motion.entries,
+                    selected = settings.motion,
+                    label = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                    onSelect = { v -> graph.settings.update { it.copy(motion = v) } },
+                )
+            }
+            ToggleRow(
+                title = "Follow battery saver",
+                body = "Stay still while battery saver is on.",
+                checked = settings.followBatterySaver,
+                onChange = { on -> graph.settings.update { it.copy(followBatterySaver = on) } },
+            )
+            if (!access.batteryFree) {
+                AccessRow(
+                    "Keep Nomi alive",
+                    "Some phones stop floating apps after a while. Set Nomi's battery use to \u201cunrestricted\u201d.",
+                    granted = false,
+                    onClick = actions.battery,
+                    extra = "Steps for my phone" to actions.brandHelp,
+                )
+            }
+        }
+
+        SectionLabel("Never lose a thought")
+        Card {
+            Text(
+                "Unfinished words are kept as a draft until you save them. Deleted thoughts wait here for 30 days.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            LinkRow(
+                text = if (deleted.isEmpty()) "Recently deleted: empty" else "Recently deleted (${deleted.size})",
+                enabled = deleted.isNotEmpty(),
+                onClick = { showDeleted = !showDeleted },
+                trailing = if (deleted.isEmpty()) "" else if (showDeleted) "Hide" else "Show",
+            )
+            if (showDeleted) {
+                deleted.forEach { t ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        NomiPicture(NomiArt.icon(t.flavour, t.kind), 36.dp)
+                        Text(t.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        SmallAction("Restore", primary = false) { scope.launch { graph.repo.restore(t.id) } }
+                    }
+                }
+            }
+        }
+
+        SectionLabel("Gestures")
+        Card {
+            Gesture("Tap Nomi", "Open your list")
+            Gesture("Shake or hold Nomi", "Add a thought")
+            Gesture("Pinch the list", "Switch Simple and Detailed")
+            Gesture("Drag Nomi to \u2715", "Hide until you open the app")
+        }
+
+        SectionLabel("About")
+        Card {
+            LinkRow("Nomi is open source (MIT). See the code", onClick = actions.openSource)
+            LinkRow("Font licenses", onClick = { showLicenses = true })
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    if (showLicenses) {
+        val text = remember {
+            listOf("OFL-Nunito.txt", "OFL-DMSans.txt").joinToString("\n\n") { name ->
+                runCatching { context.assets.open("licenses/$name").bufferedReader().use { it.readText() } }.getOrDefault("")
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showLicenses = false },
+            confirmButton = { TextButton(onClick = { showLicenses = false }) { Text("Close") } },
+            title = { Text("Nunito and DM Sans") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(text, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            containerColor = Nomi.White,
+        )
+    }
+}
+
+@Composable
+private fun Card(color: androidx.compose.ui.graphics.Color = Nomi.White, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(color)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun Setting(title: String, body: String? = null, control: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        control()
+        if (body != null) Text(body, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, body: String? = null, enabled: Boolean = true) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            if (body != null) Text(body, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null, // the whole row is the switch
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Nomi.White,
+                checkedTrackColor = Nomi.Success,
+                uncheckedThumbColor = Nomi.Muted,
+                uncheckedTrackColor = Nomi.White,
+                uncheckedBorderColor = Nomi.Muted,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun LinkRow(text: String, onClick: () -> Unit, enabled: Boolean = true, trailing: String = "\u203A") {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Text(trailing, style = MaterialTheme.typography.labelLarge, color = Nomi.Muted)
+    }
+}
+
+@Composable
+private fun Gesture(gesture: String, what: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(gesture, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+        Text(what, style = MaterialTheme.typography.bodyMedium, color = Nomi.Muted, modifier = Modifier.weight(1f))
+    }
+}

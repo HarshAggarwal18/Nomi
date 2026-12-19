@@ -1,0 +1,79 @@
+package io.github.harshaggarwal18.nomi
+
+import android.app.Application
+import android.content.Context
+import io.github.harshaggarwal18.nomi.core.Flavour
+import io.github.harshaggarwal18.nomi.data.DraftStore
+import io.github.harshaggarwal18.nomi.data.NomiDatabase
+import io.github.harshaggarwal18.nomi.data.SettingsStore
+import io.github.harshaggarwal18.nomi.data.ThoughtRepository
+import io.github.harshaggarwal18.nomi.reminders.Notifications
+import io.github.harshaggarwal18.nomi.reminders.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class NomiApp : Application() {
+    lateinit var graph: AppGraph
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        graph = AppGraph(this)
+        Notifications.createChannels(this)
+        graph.scope.launch(Dispatchers.IO) { graph.repo.purgeOld() }
+    }
+}
+
+/** Everything the app shares, built once. Small enough that no DI library is needed. */
+class AppGraph(context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val db = NomiDatabase.create(context)
+    val reminders = ReminderScheduler(context)
+    val repo = ThoughtRepository(db.thoughts(), reminders)
+    val settings = SettingsStore(context)
+    val drafts = DraftStore(context)
+    val events = AppEvents()
+}
+
+val Context.graph: AppGraph get() = (applicationContext as NomiApp).graph
+
+/** Things that happened, so the bubble can react with the right face. */
+sealed interface NomiEvent {
+    data class Saved(val id: Long, val flavour: Flavour?, val text: String) : NomiEvent
+    data object AllDone : NomiEvent
+    data class ReminderDue(val id: Long) : NomiEvent
+    data object HideBubble : NomiEvent
+}
+
+class AppEvents {
+    private val _events = MutableSharedFlow<NomiEvent>(extraBufferCapacity = 16)
+    val events: SharedFlow<NomiEvent> = _events.asSharedFlow()
+
+    private val _panelOpen = MutableStateFlow(false)
+    /** True while the list or quick add is on screen. */
+    val panelOpen: StateFlow<Boolean> = _panelOpen.asStateFlow()
+
+    private val _closePanel = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** The bubble was tapped while the panel was open: the panel closes itself. */
+    val closePanel: SharedFlow<Unit> = _closePanel.asSharedFlow()
+
+    fun emit(event: NomiEvent) {
+        _events.tryEmit(event)
+    }
+
+    fun setPanelOpen(open: Boolean) {
+        _panelOpen.value = open
+    }
+
+    fun requestClosePanel() {
+        _closePanel.tryEmit(Unit)
+    }
+}

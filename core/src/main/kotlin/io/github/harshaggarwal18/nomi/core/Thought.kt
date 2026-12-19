@@ -1,0 +1,30 @@
+package io.github.harshaggarwal18.nomi.core
+
+import java.time.LocalDateTime
+
+/** What kind of thing the user wrote down. */
+enum class Kind { TASK, NOTE }
+
+/**
+ * One captured thought. This is the app's domain model: the database stores it,
+ * the list shows it, and the rules in this module work on it.
+ *
+ * Times are local wall-clock times, because reminders are about "Friday 9 AM where I am",
+ * not about an instant in UTC.
+ */
+data class Thought(
+    val id: Long,
+    val text: String,
+    val kind: Kind = Kind.TASK,
+    val flavour: Flavour? = null,
+    val remindAt: LocalDateTime? = null,
+    val createdAt: LocalDateTime,
+    val doneAt: LocalDateTime? = null,
+    val deletedAt: LocalDateTime? = null,
+) {
+    val isDone: Boolean get() = doneAt != null
+    val isDeleted: Boolean get() = deletedAt != null
+
+    fun isOverdue(now: LocalDateTime): Boolean =
+        kind == Kind.TASK && !isDone && remindAt != null && remindAt.isBefore(now)
+}
