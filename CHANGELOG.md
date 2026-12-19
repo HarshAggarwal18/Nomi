@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.0 (2026-12-19)
+
+Link your Google account and Nomi backs up by itself. Money can repeat, and a smaller panel gets smaller text.
+
+**A smaller panel, smaller insides**
+- When you shrink the panel for one hand (hold the big Nomi), its text, pictures, buttons and spacing now shrink with it, down to 70%. A narrow, short panel shows about as much as a full one, instead of the same big words squeezed in.
+- The panel can now go smaller: down to 35% of the screen's height (was 50%) and 55% of its width (was 72%).
+
+**Repeating money**
+- Money › Add › **Repeat: Daily, Weekly or Monthly.** For example, "I got ₹100 from Aman, daily, starting tomorrow" adds ₹100 to what you owe Aman every day.
+- Optional **How many times**; otherwise it keeps going until you tap **Stop** on that person's page. What it already added stays.
+- Days the phone was off are added the next time you open Nomi, each dated the day it was due. Each one is a normal entry you can edit or delete, marked with ↻.
+- Repeats are in the backup too, and restoring never adds the same day twice.
+
+**Google backup**
+- Settings › Never lose a thought › **Link Google account.** Pick an account on Google's own screen and say OK. Nomi then keeps one backup in a private folder of your Google Drive and updates it a few seconds after anything changes, whenever the phone is online.
+- **New phone or reinstall:** tap **Restore from my Google account** on the welcome screen and pick the same account. Everything comes back.
+- **Linking never replaces a backup with less.** It first brings in what the account already has, then uploads both together. The same happens on the first backup of a phone that got the "linked" setting from Android's own phone-to-phone transfer.
+- **Back up now**, **Bring back** and **Unlink** in settings. Unlink takes back Nomi's access and keeps the backup in Drive.
+- Nomi can only see its own hidden folder, not your other Drive files.
+- A backup file you can see (in Drive, Documents or a folder) still works, as before.
+
+**Setup needed** (once, by whoever publishes the app): a free Google Cloud project with an Android client for Nomi's package name and signing key. Until it exists, linking says it isn't set up yet (code 10). Steps: README › Google backup setup.
+
+**Privacy change:** Nomi now has the internet permission. It is used only after you link an account, and only to reach Google's Drive API. See README › Privacy.
+
+**Known limits**
+- Not yet tested on a real phone or against the real Google service: the sign-in screens, background backup and restore were checked with automated tests that stand in for Google.
+- Two phones linked to the same account each upload their own list, and the latest one wins. Linking a new phone brings the old list in first.
+
 ## 0.4.0 (2026-12-19)
 
 Pick your buddy, dress it up, and back up to Google Drive.

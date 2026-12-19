@@ -1,5 +1,7 @@
 package io.github.harshaggarwal18.nomi.data
 
+import io.github.harshaggarwal18.nomi.core.Repeats
+import io.github.harshaggarwal18.nomi.core.RepeatEvery
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -72,8 +74,8 @@ class Backup(
                     if (where == null) {
                         emptyFlow()
                     } else {
-                        combine(db.thoughts().observeLive(), db.thoughts().observeDeleted(), db.money().observe()) { a, b, c ->
-                            Triple(a, b, c)
+                        combine(db.thoughts().observeLive(), db.thoughts().observeDeleted(), db.money().observe(), db.repeats().observe()) { a, b, c, d ->
+                            listOf(a, b, c, d)
                         }
                     }
                 }
@@ -111,6 +113,25 @@ class Backup(
                     put("note", m.note)
                     put("createdAt", m.createdAt)
                     put("updatedAt", m.updatedAt)
+                    if (m.auto) put("auto", true)
+                }
+            )
+        }
+        val repeats = JSONArray()
+        db.repeats().all().forEach { r ->
+            repeats.put(
+                JSONObject().apply {
+                    put("person", r.person)
+                    put("amountMinor", r.amountMinor)
+                    put("way", r.way)
+                    put("every", r.every)
+                    put("start", java.time.LocalDate.ofEpochDay(r.start).toString())
+                    put("added", r.added)
+                    putOpt("times", r.times)
+                    put("note", r.note)
+                    put("stopped", r.stopped)
+                    put("createdAt", r.createdAt)
+                    put("updatedAt", r.updatedAt)
                 }
             )
         }
@@ -120,6 +141,7 @@ class Backup(
             putOpt("savedAt", savedAt)
             put("thoughts", thoughts)
             put("money", money)
+            put("moneyRepeats", repeats)
         }.toString(1)
     }
 
@@ -182,6 +204,12 @@ class Backup(
     suspend fun restore(uri: Uri): RestoreResult = withContext(Dispatchers.IO) {
         val text = context.contentResolver.openInputStream(uri)?.use { readAtMost(it, MAX_FILE_BYTES) }
             ?: error("Could not open the file")
+        restore(text)
+    }
+
+    /** The same, from a backup's text, such as the copy in Google Drive. */
+    suspend fun restore(text: String): RestoreResult = withContext(Dispatchers.IO) {
+        require(text.length <= MAX_FILE_BYTES) { "Backup too big" }
         val root = JSONObject(text)
         require(root.optString("app") == "Nomi") { "Not a Nomi backup" }
         val thoughts = root.optJSONArray("thoughts") ?: JSONArray()
@@ -228,9 +256,41 @@ class Backup(
                         note = o.optString("note"),
                         createdAt = created,
                         updatedAt = o.optLong("updatedAt", created),
+                        auto = o.optBoolean("auto", false),
                     )
                 )
                 addedMoney++
+            }
+            // Repeats: one already here keeps going from whichever copy got further.
+            val repeats = root.optJSONArray("moneyRepeats") ?: JSONArray()
+            val haveRepeats = db.repeats().all().associateBy { it.toRepeat().let(Repeats::key) }
+            for (i in 0 until repeats.length()) {
+                val o = repeats.optJSONObject(i) ?: continue
+                val person = o.optString("person").trim()
+                val amount = o.optLong("amountMinor", 0)
+                val start = runCatching { java.time.LocalDate.parse(o.optString("start")).toEpochDay() }.getOrNull() ?: continue
+                val every = RepeatEvery.entries.firstOrNull { it.name == o.optString("every") } ?: continue
+                if (person.isEmpty() || amount <= 0) continue
+                val created = o.optLong("createdAt", 0)
+                val row = MoneyRepeatEntity(
+                    person = person,
+                    amountMinor = amount,
+                    way = if (o.optString("way") == "GOT") "GOT" else "GAVE",
+                    every = every.name,
+                    start = start,
+                    added = o.optInt("added", 0).coerceAtLeast(0),
+                    times = if (o.has("times") && !o.isNull("times")) o.optInt("times").coerceIn(1, Repeats.MOST_TIMES) else null,
+                    note = o.optString("note"),
+                    stopped = o.optBoolean("stopped", false),
+                    createdAt = created,
+                    updatedAt = o.optLong("updatedAt", created),
+                )
+                val here = haveRepeats[row.toRepeat().let(Repeats::key)]
+                if (here == null) {
+                    db.repeats().insert(row)
+                } else {
+                    db.repeats().update(here.copy(added = maxOf(here.added, row.added), stopped = here.stopped || row.stopped))
+                }
             }
         }
         repo.rescheduleAll()

@@ -26,6 +26,8 @@ data class MoneyEntry(
     val date: LocalDate,
     val note: String = "",
     val createdAt: LocalDateTime,
+    /** Added by a [MoneyRepeat], not by hand. */
+    val auto: Boolean = false,
 ) {
     /** Above zero when this entry adds to what they owe you. */
     val signed: Long get() = if (way == MoneyWay.GAVE) amountMinor else -amountMinor

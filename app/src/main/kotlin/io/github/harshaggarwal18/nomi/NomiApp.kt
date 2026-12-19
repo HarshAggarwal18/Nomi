@@ -5,6 +5,7 @@ import android.content.Context
 import io.github.harshaggarwal18.nomi.core.Flavour
 import io.github.harshaggarwal18.nomi.data.Backup
 import io.github.harshaggarwal18.nomi.data.DraftStore
+import io.github.harshaggarwal18.nomi.data.GoogleBackup
 import io.github.harshaggarwal18.nomi.data.MoneyRepository
 import io.github.harshaggarwal18.nomi.data.NomiDatabase
 import io.github.harshaggarwal18.nomi.data.SettingsStore
@@ -38,7 +39,9 @@ class NomiApp : Application() {
         }
         Notifications.createChannels(this)
         graph.scope.launch(Dispatchers.IO) { graph.repo.purgeOld() }
+        graph.scope.launch(Dispatchers.IO) { runCatching { graph.money.catchUp() } }
         graph.backup.keepUpToDate(graph.scope)
+        graph.google.keepUpToDate(graph.scope)
     }
 }
 
@@ -48,9 +51,10 @@ class AppGraph(context: Context) {
     val db = NomiDatabase.create(context)
     val reminders = ReminderScheduler(context)
     val repo = ThoughtRepository(db.thoughts(), reminders)
-    val money = MoneyRepository(db.money())
+    val money = MoneyRepository(db)
     val settings = SettingsStore(context)
     val backup = Backup(context, db, settings, repo)
+    val google = GoogleBackup(context, db, settings, backup)
     val drafts = DraftStore(context)
     val events = AppEvents()
 }

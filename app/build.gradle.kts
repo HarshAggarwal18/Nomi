@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.harshaggarwal18.nomi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
 
     // Release signing comes from environment variables, so no key is ever stored in the repo.
@@ -76,6 +76,8 @@ room {
 
 dependencies {
     implementation(libs.androidx.biometric)
+    implementation(libs.play.services.auth)
+    implementation(libs.androidx.work)
     implementation(project(":core"))
 
     implementation(libs.androidx.core.ktx)

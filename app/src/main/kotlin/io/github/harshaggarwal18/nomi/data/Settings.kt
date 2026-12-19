@@ -52,6 +52,8 @@ data class NomiSettings(
     val bubbleShadow: Boolean = true,
     /** A round, icon-style background behind the floating buddy. */
     val bubbleBackdrop: Boolean = false,
+    /** The Google account Nomi backs up to, shown as its email address. Null: not linked. */
+    val googleAccount: String? = null,
 ) {
     /** The icon the launcher should show. */
     val launcherIcon: AppIcon get() = if (appIcon != AppIcon.MATCH) appIcon else when (avatar) {
@@ -61,9 +63,9 @@ data class NomiSettings(
     }
 
     companion object {
-        const val PANEL_HEIGHT_MIN = 0.5f
+        const val PANEL_HEIGHT_MIN = 0.35f
         const val PANEL_HEIGHT_MAX = 0.9f
-        const val PANEL_WIDTH_MIN = 0.72f
+        const val PANEL_WIDTH_MIN = 0.55f
         const val PANEL_WIDTH_MAX = 1f
     }
 }
@@ -121,6 +123,7 @@ class SettingsStore(context: Context) {
             putString("appIcon", next.appIcon.name)
             putBoolean("bubbleShadow", next.bubbleShadow)
             putBoolean("bubbleBackdrop", next.bubbleBackdrop)
+            putString("googleAccount", next.googleAccount)
         }
         publish(next)
     }
@@ -163,6 +166,7 @@ class SettingsStore(context: Context) {
         appIcon = enumOr(prefs.getString("appIcon", null), AppIcon.MATCH),
         bubbleShadow = prefs.getBoolean("bubbleShadow", true),
         bubbleBackdrop = prefs.getBoolean("bubbleBackdrop", false),
+        googleAccount = prefs.getString("googleAccount", null),
     )
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, fallback: T): T =

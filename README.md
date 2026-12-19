@@ -8,7 +8,7 @@
 
 **A little cloud that floats on your Android screen and eats your thoughts before they slip away.**
 
-Tap Nomi to see everything you told it. Shake it for a quick note, or hold it and just say it. Built for one hand, even on a big phone. No account, no internet, no ads.
+Tap Nomi to see everything you told it. Shake it for a quick note, or hold it and just say it. Built for one hand, even on a big phone. No ads, no sign-up; link your Google account only if you want an automatic backup.
 
 [![Build](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml/badge.svg)](https://github.com/HarshAggarwal18/Nomi/actions/workflows/android.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -42,17 +42,17 @@ Most note apps make you leave what you're doing: unlock, find the app, wait, typ
 
 - **Catch a thought in one gesture.** Shake the bubble and type, or hold it and talk. Nomi guesses what kind of thought it is (call, study, shopping…) and spots times like "tomorrow 9am".
 - **One hand is enough.** The panel rises from the bottom, Nomi never jumps to the top of the screen, and everything you use often sits within thumb reach: the typing box, send, the view switch, close. Pick left or right hand and the ticks and send button move to that side.
-- **Fits big phones.** Hold the big Nomi to set the panel's height, width and hand, with a thumb-reach guide. Push the bubble into the screen edge and it peeks with one eye, out of the way.
+- **Fits big phones.** Hold the big Nomi to set the panel's height, width and hand, with a thumb-reach guide. A smaller panel draws its text, pictures and spacing smaller too (down to 70%), so it still shows about as much. Push the bubble into the screen edge and it peeks with one eye, out of the way.
 - **Drag to finish.** Hold a task and drop it on Nomi to eat it (done), or drag it down onto Tonight, Tomorrow or Weekend to put it off.
-- **Money: who owes whom.** Note what you lent and borrowed, with a date and a note. Nomi sums what you'll get and what you owe, person by person, and can lock it behind your fingerprint.
+- **Money: who owes whom.** Note what you lent and borrowed, with a date and a note. Nomi sums what you'll get and what you owe, person by person, and can lock it behind your fingerprint. Money can **repeat**: "add ₹100 to what I owe Aman every day" adds it by itself each day (or week, or month), for a set number of times or until you stop it.
 - **Share with a friend.** Pick thoughts and send a link. Their Nomi shows them first and adds only the ones they keep.
 - **Private thoughts.** Tap the lock while typing. The thought shows as a locked row (you can see something is there, not what) until you unlock with your fingerprint, face or screen lock.
 - **Pick your buddy.** Classic, Nomi or Poni, each with its own faces and animations, plus outfits (12 for Nomi, 8 for Poni). Poni turns the whole app pink, and the app icon can follow your buddy. Shadow and round background for the floating buddy are your choice.
-- **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone. A backup in Google Drive (or a folder you choose) survives uninstalling and reaches a new phone, and updates install over each other.
+- **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone. Link your Google account and Nomi backs up by itself to a private folder in your Google Drive, so everything survives uninstalling and reaches a new phone. Or keep a backup file in a folder you choose. Updates install over each other.
 - **Nomi's face tells you how you're doing** without opening anything: happy, worried when something is overdue, full when you've cleared the day.
 - **Two views of the same list.** *Simple* shows just your words, in full. *Detailed* groups them into Overdue, Today and Later. Pinch to switch.
 - **Light on battery.** See below.
-- **Private by design.** The app has no internet permission at all. Even share links carry the thoughts inside the link itself.
+- **Private by design.** Nomi only goes online if you link a Google account, and then only to back up to your own Drive. Share links carry the thoughts inside the link itself.
 
 ## Gestures
 
@@ -104,7 +104,7 @@ Nomi is early and not on the Play Store yet.
 
 **Updating:** from 0.3.0 on, a new release installs over the old one and keeps everything. Coming from 0.1 or 0.2, uninstall first (those were signed with temporary keys); that removes what you saved there.
 
-**Keep a backup:** Settings › Never lose a thought › *Back up to Google Drive* (pick Drive on the Save screen), or a folder on the phone. After reinstalling, or on a new phone, tap *I have a Nomi backup file* on the welcome screen.
+**Keep a backup:** Settings › Never lose a thought › *Link Google account*. After reinstalling, or on a new phone, tap *Restore from my Google account* on the welcome screen and pick the same account. Linking only works in a copy of Nomi set up in Google Cloud: see [Google backup setup](#google-backup-setup). Without it, use *Or keep a backup file you can see* (Drive, Documents…) and restore with *I have a Nomi backup file*.
 
 **Share links:** to open friends' links straight in Nomi, allow it once in Android settings › Apps › Nomi › Open by default › add `harshaggarwal18.github.io`. Otherwise the link's page has an *Open in Nomi* button.
 
@@ -127,7 +127,7 @@ The APK lands in `app/build/outputs/apk/debug/`.
 ```
 
 - **`core/`** is plain Kotlin with no Android dependency: grouping, flavour guessing, time parsing ("fri 5pm", "in 2 hours"), shake detection and edge snapping. These are fast JVM tests.
-- **`app/src/test/ScreensTest.kt`** and **`PanelTest.kt`** draw every main screen with Robolectric and Roborazzi. `PanelTest` also drags tasks onto Nomi and onto Tomorrow, restores a backup after wiping the database, and checks that locked Money shows no sums. `MigrationTest` opens databases made by 0.1 and 0.2. After changing UI, refresh the pictures with `./gradlew recordRoborazziDebug` and check the diff, or compare against the saved ones with `./gradlew verifyRoborazziDebug`.
+- **`app/src/test/ScreensTest.kt`** and **`PanelTest.kt`** draw every main screen with Robolectric and Roborazzi. `PanelTest` also drags tasks onto Nomi and onto Tomorrow, restores a backup after wiping the database, and checks that locked Money shows no sums. `MigrationTest` opens databases made by 0.1, 0.2 and 0.3. After changing UI, refresh the pictures with `./gradlew recordRoborazziDebug` and check the diff, or compare against the saved ones with `./gradlew verifyRoborazziDebug`.
 
 GitHub Actions runs the tests, Android lint and the APK build on every push.
 
@@ -138,6 +138,27 @@ GitHub Actions runs the tests, Android lint and the APK build on every push.
 3. The [Release workflow](.github/workflows/release.yml) sees there is no release for that version yet. It runs the tests, builds a shrunk release APK, creates the tag (for example `v0.3.0`) and publishes the release with the changelog notes and a SHA-256 checksum. You can also start it from the Actions tab.
 
 **Signing.** Android installs an update only if it is signed with the same key. The workflow needs one repository secret, `NOMI_SIGNING_PASSWORD`: a long random password (16+ characters) kept in a password manager. The first release with it creates the key and commits it, encrypted with that password, as [`signing/release.jks.enc`](signing/README.md); every later release decrypts the same key. Never change that secret or file. Without the secret (for example in a fork), releases are signed with a temporary key and marked as test builds. You can bring your own keystore instead with `NOMI_KEYSTORE_BASE64`, `NOMI_KEYSTORE_PASSWORD`, `NOMI_KEY_ALIAS` and `NOMI_KEY_PASSWORD`.
+
+### Google backup setup
+
+"Link Google account" needs a free Google Cloud project that tells Google this app (its package name and signing key) may ask for Drive access. Until that exists, linking shows "Google sign-in isn't set up for this copy of Nomi (code 10)". The steps below are done once, by the repo owner, at [console.cloud.google.com](https://console.cloud.google.com). Google moves these menus now and then; the names below were current in late 2026.
+
+1. **Create a project**, for example "Nomi".
+2. **APIs & Services › Library › Google Drive API › Enable.**
+3. **Google Auth Platform › Get started.** App name *Nomi*, your support email, audience **External**, contact email.
+4. **Audience › Test users › Add users**: your own Gmail, and anyone else who will test. While the app is in *Testing*, only these accounts can link, and Google shows a "Google hasn't verified this app" screen first (tap *Continue*).
+5. **Data access › Add or remove scopes**: `.../auth/drive.appdata` (Nomi's own hidden folder in Drive, which can't see your other files) and `.../auth/userinfo.email` (to show which account is linked).
+6. **Clients › Create client › Android.** Package name `io.github.harshaggarwal18.nomi`, and the SHA-1 of the release key:
+
+   ```
+   8C:8E:80:36:59:3F:84:8E:C3:F1:13:03:A3:6C:03:AC:A9:80:AC:C5
+   ```
+
+   That is the permanent key from `signing/`, so every release from this repo matches it. To check it yourself: `apksigner verify --print-certs Nomi-v0.5.0.apk`. Debug builds and forks use other keys: add one more Android client with that key's SHA-1 (`./gradlew signingReport` prints the debug one).
+
+Nothing from this setup goes in the code: no client ID, key or secret. Google matches the app by package name and signing key.
+
+**Before anyone outside the test users can link,** the app has to be published in the Auth Platform (*Audience › Publish app*). Google may then ask for verification of the Drive scope; we have not been through that yet, so we can't say exactly what it asks.
 
 **Share-link page.** `docs/add/index.html` is the page a share link opens. Publish it with GitHub Pages: Settings › Pages › Deploy from a branch › `main`, folder `/docs`.
 
@@ -151,10 +172,13 @@ GitHub Actions runs the tests, Android lint and the APK build on every push.
 | Private thoughts | `panel/PrivateLock.kt` | AndroidX Biometric: fingerprint, face or the screen lock |
 | Talking | `panel/Voice.kt` | Android's `SpeechRecognizer`; the words are parsed in `core/SpokenThought.kt` |
 | Storage | `app/.../data/` | Room (SQLite) for thoughts and money, SharedPreferences for settings and the draft |
-| Backup file | `data/Backup.kt` | One JSON file in Google Drive or a folder you pick, through Android's Storage Access Framework. The Drive app uploads it; Nomi has no internet permission |
+| Google backup | `data/GoogleBackup.kt`, `core/DriveAppData.kt` | Google Play services' `AuthorizationClient` asks for the `drive.appdata` scope; the backup JSON goes to Drive's hidden app data folder over plain HTTPS. WorkManager uploads a few seconds after a change, when online. Linking (and the first backup on a new install) merges the existing backup in before uploading |
+| Backup file | `data/Backup.kt` | Or one JSON file in a folder or Drive file you pick, through Android's Storage Access Framework |
 | Buddies and colours | `ui/NomiArt.kt`, `ui/Theme.kt` | Classic, Nomi and Poni picture sets with outfits; Poni's pink palette. Settings reach them before any screen redraws |
 | App icon | `main/LauncherIcons.kt`, manifest | One launcher `activity-alias` per icon, switched with `PackageManager` |
 | Money | `core/Money.kt`, `panel/MoneyPanel.kt` | Amounts in whole paise/cents, never floating point |
+| Repeating money | `core/MoneyRepeat.kt`, `data/MoneyRepository.kt` | Each due date becomes an ordinary entry when the app or Money opens, so days the phone was off are caught up; each date is added once |
+| Smaller panel, smaller insides | `core/PanelFit.kt`, `panel/Panel.kt` | The sheet's content gets a scaled `LocalDensity`, so text, icons and spacing shrink with the panel |
 | Share links | `core/ShareCodec.kt`, `share/LinkActivity.kt`, `docs/add/` | JSON, raw-deflated, URL-safe Base64 after the `#` |
 | Reminders | `app/.../reminders/` | `AlarmManager` plus a notification with Done and Snooze |
 | Welcome and settings | `app/.../main/` | Compose |
@@ -167,6 +191,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [x] v0.2: one-hand panel from the bottom, swipe rows, private thoughts with fingerprint, hold to talk
 - [x] v0.3: big Nomi on top, fit to thumb, dock and peek, drag to eat or put off, share links, Money, backup file, one permanent signing key
 - [x] v0.4: Classic, Nomi and Poni with outfits and animations, Poni's pink theme, app icon choice, shadow and round background, Google Drive backup
+- [x] v0.5: link a Google account for automatic backup, repeating money, smaller panel with smaller text
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos
@@ -178,13 +203,15 @@ Ideas and bug reports are welcome in [Issues](https://github.com/HarshAggarwal18
 
 ## Privacy
 
-Nomi stores everything in the app's private storage on your phone. The app has no internet permission, so it cannot send anything anywhere. If you have Android's own device backup turned on, your phone may include Nomi's data in that backup.
+Nomi stores everything in the app's private storage on your phone. If you have Android's own device backup turned on, your phone may include Nomi's data in that backup.
+
+**Internet.** From 0.5.0, Nomi has the internet permission, for one thing: backing up to your Google account. Until you link an account it makes no network requests. Once linked, it talks only to `www.googleapis.com`: to read your email address (to show which account is linked) and to read and write one file, `Nomi backup.json`, in your Drive's hidden app data folder. That folder is visible only to Nomi; it doesn't count as a file in your Drive list, though it uses your storage, and you can delete it in Drive › Settings › Manage apps. Nomi can't see any other Drive files. Signing in and saying OK happen on Google Play services' own screens, so Nomi never sees your password. *Unlink* stops the backups and takes back Nomi's access; the backup stays in Drive so you can restore it later. The backup runs through Android's WorkManager, which adds two small permissions: network state (to wait until you're online) and wake lock (to finish an upload it started). There are no ads, analytics or other servers.
 
 **Private thoughts** are hidden, not encrypted. The words are kept in the same private storage as everything else, which other apps cannot read. Nomi hides them from anyone using or looking at your unlocked phone: in the list, in reminders (which say only "a private reminder") and in the "Saved" message. Unlocking uses Android's own fingerprint, face or screen-lock check; Nomi never sees your fingerprint or PIN. If the phone has no screen lock, private thoughts cannot be locked, and Nomi says so.
 
 **Money** is stored like your thoughts, in Nomi's private storage. The lock hides it (and its totals on the home screen) until you unlock; like private thoughts, it is hidden, not encrypted.
 
-**The backup file** is plain JSON, in Google Drive or the folder you choose, so anything with access to it can read it. With Google Drive, the Drive app uploads it to your Google account; Nomi itself never connects to the internet. Private thoughts are included unless you switch off "Include private thoughts". Money is always included.
+**Backups** (in your Google account or a file you choose) are plain JSON, not encrypted, so anyone with access to that Google account or file can read them. Private thoughts are included unless you switch off "Include private thoughts". Money is always included.
 
 **Share links** put the shared thoughts inside the link, after the `#`. Browsers never send that part to a server, so the GitHub Pages site that shows the list never receives them. Anyone who has the link can read what's in it, so share it like you would the text itself. Private thoughts can't be shared.
 

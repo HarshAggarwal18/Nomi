@@ -84,7 +84,7 @@ fun Onboarding(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (step) {
-                0 -> Welcome(onNext = { step = 1 }, onRestore = actions.restoreBackup)
+                0 -> Welcome(onNext = { step = 1 }, onRestore = actions.restoreBackup, onRestoreGoogle = actions.linkGoogle)
                 1 -> ChooseView(onPick = onPickView, onPickHand = onPickHand, onNext = { step = 2 })
                 else -> Permissions(access, actions, onFinish)
             }
@@ -143,7 +143,7 @@ private fun Sheet(
 }
 
 @Composable
-private fun Welcome(onNext: () -> Unit, onRestore: () -> Unit) {
+private fun Welcome(onNext: () -> Unit, onRestore: () -> Unit, onRestoreGoogle: () -> Unit) {
     val graph = LocalContext.current.graph
     val settings by graph.settings.state.collectAsState()
     Sheet(
@@ -162,7 +162,18 @@ private fun Welcome(onNext: () -> Unit, onRestore: () -> Unit) {
         Hint("Push me into the edge", "I'll peek with one eye")
         Spacer(Modifier.height(4.dp))
         ClayButton("Let's go", onClick = onNext)
-        // Coming back after reinstalling: bring everything back first.
+        // Coming back after reinstalling, or on a new phone: bring everything back first.
+        Text(
+            "Restore from my Google account",
+            style = MaterialTheme.typography.labelLarge,
+            color = Nomi.Caramel,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRestoreGoogle)
+                .padding(vertical = 12.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
         Text(
             "I have a Nomi backup file",
             style = MaterialTheme.typography.labelLarge,

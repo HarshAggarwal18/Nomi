@@ -1,5 +1,9 @@
 package io.github.harshaggarwal18.nomi
 
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
+import io.github.harshaggarwal18.nomi.core.Ledger
+import io.github.harshaggarwal18.nomi.core.RepeatEvery
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +41,11 @@ import io.github.harshaggarwal18.nomi.core.ShareCodec
 import io.github.harshaggarwal18.nomi.core.SharedThought
 import io.github.harshaggarwal18.nomi.data.AppIcon
 import io.github.harshaggarwal18.nomi.data.Avatar
+import io.github.harshaggarwal18.nomi.data.GoogleBackup
 import io.github.harshaggarwal18.nomi.data.ListView
+import io.github.harshaggarwal18.nomi.core.Http
+import io.github.harshaggarwal18.nomi.core.HttpRequest
+import io.github.harshaggarwal18.nomi.core.HttpResponse
 import io.github.harshaggarwal18.nomi.main.LauncherIcons
 import io.github.harshaggarwal18.nomi.main.Access
 import io.github.harshaggarwal18.nomi.main.AccessActions
@@ -109,7 +117,7 @@ class PanelTest {
 
     @After
     fun tearDown() {
-        graph.settings.update { it.copy(backupFolder = null, backupFile = null, moneyLocked = false, avatar = Avatar.CLASSIC, outfit = 0, bubbleBackdrop = false) }
+        graph.settings.update { it.copy(backupFolder = null, backupFile = null, moneyLocked = false, avatar = Avatar.CLASSIC, outfit = 0, bubbleBackdrop = false, googleAccount = null) }
     }
 
     @Test
@@ -152,6 +160,14 @@ class PanelTest {
 
     @Test
     fun fitToThumb() = panel("23_fit_to_thumb", PanelScreen.Resize)
+
+    /** A panel shrunk for one hand draws its insides smaller too, instead of squeezing big words. */
+    @Test
+    fun smallPanelShrinksItsInsides() {
+        graph.settings.update { it.copy(panelHeight = 0.45f, panelWidth = 0.6f) }
+        panel("32_small_panel", PanelScreen.List())
+        compose.onNodeWithText("Submit DBMS assignment", substring = true).assertExists()
+    }
 
     @Test
     fun holdAndLetGoPicks() {
@@ -236,7 +252,7 @@ class PanelTest {
         }
         compose.onNodeWithText("How to use").performScrollTo()
         compose.onRoot().captureRoboImage("src/test/screenshots/26_home_how_to_use.png")
-        compose.onNodeWithText("Back up to Google Drive").performScrollTo()
+        compose.onNodeWithText("Link Google account").performScrollTo()
         compose.onRoot().captureRoboImage("src/test/screenshots/27_home_backup.png")
     }
 
@@ -323,6 +339,141 @@ class PanelTest {
         assertFalse(written.contains("old"))
         // Settings name Drive's files by place, not by their long document id.
         assertEquals("Google Drive", graph.backup.fileName("content://com.google.android.apps.docs.storage/document/acc%3D1%3Bdoc%3Dencoded%3Dabc"))
+    }
+
+    /** A pretend Google: answers in order and keeps what Nomi sent. */
+    private class FakeGoogle(vararg answers: Pair<Int, String>) : Http {
+        val sent = mutableListOf<HttpRequest>()
+        private val queue = ArrayDeque(answers.toList())
+        override fun send(request: HttpRequest): HttpResponse {
+            sent += request
+            val (code, body) = queue.removeFirst()
+            return HttpResponse(code, body)
+        }
+    }
+
+    /**
+     * Linking on a new phone (or after a reinstall) must never overwrite the backup in Google
+     * with less: it brings the old backup in first, then uploads both together.
+     */
+    @Test
+    fun linkingGoogleBringsTheOldBackupInBeforeUploading(): Unit = runBlocking {
+        val old = """{"app":"Nomi","format":1,"thoughts":[{"text":"From the old phone","kind":"TASK","createdAt":1000,"updatedAt":1000}],"money":[]}"""
+        val google = FakeGoogle(
+            200 to """{"email":"student@example.com"}""",
+            200 to """{"files":[{"id":"abc","modifiedTime":"2026-12-01T10:00:00Z"}]}""",
+            200 to old,
+            200 to """{"files":[{"id":"abc","modifiedTime":"2026-12-01T10:00:00Z"}]}""",
+            200 to """{"id":"abc","modifiedTime":"2026-12-19T10:00:00Z"}""",
+        )
+        val account = GoogleBackup(app, graph.db, graph.settings, graph.backup, google)
+
+        val said = account.link("t0k")
+
+        assertTrue(said, said.contains("brought back 1 thought"))
+        assertEquals("student@example.com", graph.settings.current.googleAccount)
+        assertTrue(graph.repo.live.first().any { it.text == "From the old phone" })
+        val upload = google.sent.last()
+        assertEquals("PATCH", upload.headers["X-HTTP-Method-Override"])
+        assertTrue("old backup kept", upload.bodyText.contains("From the old phone"))
+        assertTrue("this phone's thoughts added", upload.bodyText.contains("Submit DBMS assignment"))
+        assertTrue(account.status.value.lastAt != null)
+    }
+
+    /**
+     * Android's own phone-to-phone transfer can bring the "linked" setting to a new phone. Its
+     * first backup must still bring the Drive backup in first, not replace it.
+     */
+    @Test
+    fun aRestoredLinkMergesBeforeItsFirstBackup(): Unit = runBlocking {
+        java.io.File(app.noBackupFilesDir, "google-merged").delete()
+        graph.settings.update { it.copy(googleAccount = "student@example.com") }
+        val newer = """{"app":"Nomi","format":1,"thoughts":[{"text":"Written on the old phone last night","kind":"NOTE","createdAt":2000,"updatedAt":2000}],"money":[]}"""
+        val google = FakeGoogle(
+            200 to """{"files":[{"id":"abc","modifiedTime":"2026-12-18T22:00:00Z"}]}""",
+            200 to newer,
+            200 to """{"files":[{"id":"abc","modifiedTime":"2026-12-18T22:00:00Z"}]}""",
+            200 to """{"id":"abc","modifiedTime":"2026-12-19T10:00:00Z"}""",
+        )
+        val account = GoogleBackup(app, graph.db, graph.settings, graph.backup, google)
+
+        assertTrue(account.backUp("t0k"))
+
+        assertTrue("downloaded first", google.sent[1].url.endsWith("alt=media"))
+        assertTrue(google.sent.last().bodyText.contains("Written on the old phone last night"))
+        // Merged once: later backups just upload.
+        val later = FakeGoogle(
+            200 to """{"files":[{"id":"abc","modifiedTime":"2026-12-19T10:00:00Z"}]}""",
+            200 to """{"id":"abc","modifiedTime":"2026-12-19T11:00:00Z"}""",
+        )
+        assertTrue(GoogleBackup(app, graph.db, graph.settings, graph.backup, later).backUp("t0k", force = true))
+        assertEquals(2, later.sent.size)
+    }
+
+    /** If Google Drive is switched off in the Cloud project, Nomi says so and stays unlinked. */
+    @Test
+    fun linkingGoogleExplainsDriveSwitchedOff(): Unit = runBlocking {
+        val off = """{"error":{"code":403,"message":"Google Drive API has not been used in project 1 before or it is disabled.","errors":[{"reason":"accessNotConfigured"}]}}"""
+        val account = GoogleBackup(app, graph.db, graph.settings, graph.backup, FakeGoogle(200 to """{"email":"student@example.com"}""", 403 to off))
+
+        val said = account.link("t0k")
+
+        assertTrue(said, said.contains("Google Drive API is switched off"))
+        assertEquals(null, graph.settings.current.googleAccount)
+    }
+
+    /** "Add ₹100 to what I owe Aman every day": each day is added once, even after days off. */
+    @Test
+    fun repeatingMoneyAddsEachDayOnce(): Unit = runBlocking {
+        val today = java.time.LocalDate.now()
+        val id = graph.money.repeat("Aman", 10000, MoneyWay.GOT, RepeatEvery.DAY, today.minusDays(2), null, "Rent share")
+
+        // Two days ago, yesterday and today, at once.
+        val auto = graph.money.entries.first().filter { it.auto }
+        assertEquals(listOf(today, today.minusDays(1), today.minusDays(2)), auto.map { it.date })
+        assertEquals(0, graph.money.catchUp())
+        val aman = Ledger.people(graph.money.entries.first()).single { it.name == "Aman" }
+        assertEquals(-(120000L + 3 * 10000), aman.balanceMinor)
+
+        graph.money.stopRepeat(id)
+        assertTrue(graph.money.repeats.first().isEmpty())
+        assertEquals(3, graph.money.entries.first().count { it.auto })
+    }
+
+    /** A repeat and what it added come back from a backup, and don't run twice. */
+    @Test
+    fun repeatsComeBackFromABackup(): Unit = runBlocking {
+        val today = java.time.LocalDate.now()
+        graph.money.repeat("Kabir", 5000, MoneyWay.GAVE, RepeatEvery.WEEK, today.minusWeeks(1), 4, "")
+        val json = graph.backup.json(includePrivate = true)
+        assertTrue(json.contains("moneyRepeats"))
+
+        withContext(Dispatchers.IO) { graph.db.clearAllTables() }
+        graph.backup.restore(json)
+        graph.backup.restore(json)
+
+        assertEquals(0, graph.money.catchUp())
+        val repeat = graph.money.repeats.first().single()
+        assertEquals(2, repeat.added)
+        assertEquals(4, repeat.times)
+        assertEquals(2, graph.money.entries.first().count { it.auto })
+    }
+
+    @Test
+    fun moneyRepeatCard(): Unit = runBlocking {
+        graph.money.repeat("Aman", 10000, MoneyWay.GOT, RepeatEvery.DAY, java.time.LocalDate.now().minusDays(1), 10, "Rent share")
+        panel("33_money_repeat", PanelScreen.MoneyPerson("Aman"), private = unlocked)
+        compose.onNodeWithText("Stop").assertExists()
+    }
+
+    @Test
+    fun moneyAddRepeat() {
+        panel(null, PanelScreen.MoneyEdit(person = "Aman"), private = unlocked)
+        compose.onNodeWithText("Daily").performClick()
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("100")
+        compose.waitForIdle()
+        compose.onNodeWithText("Adds", substring = true).assertExists()
+        compose.onRoot().captureRoboImage("src/test/screenshots/34_money_add_repeat.png")
     }
 
     /** A reinstall wipes the database; the backup file brings every thought and money entry back. */

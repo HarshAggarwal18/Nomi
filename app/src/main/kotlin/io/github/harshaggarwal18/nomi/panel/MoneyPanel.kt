@@ -1,5 +1,8 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.core.Repeats
+import io.github.harshaggarwal18.nomi.core.RepeatEvery
+import io.github.harshaggarwal18.nomi.core.MoneyRepeat
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -94,11 +97,15 @@ object MoneyFormat {
     fun amount(minor: Long): String = Amount.format(minor, currency, locale)
     fun symbol(): String = currency.getSymbol(locale)
 
+    /** [day] for the middle of a sentence: "from tomorrow", "from 20 Dec". */
+    fun dayInSentence(date: LocalDate): String = day(date).let { if (it == "Today" || it == "Tomorrow" || it == "Yesterday") it.lowercase() else it }
+
     fun day(date: LocalDate, today: LocalDate = LocalDate.now()): String {
         val days = ChronoUnit.DAYS.between(date, today)
         return when {
             days == 0L -> "Today"
             days == 1L -> "Yesterday"
+            days == -1L -> "Tomorrow"
             date.year == today.year -> date.format(DateTimeFormatter.ofPattern("d MMM", locale))
             else -> date.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
         }
@@ -106,6 +113,64 @@ object MoneyFormat {
 }
 
 private val GotBg = Nomi.SuccessBg
+
+/** Marks money that repeats by itself. */
+private const val REPEAT_MARK = "\u21BB"
+
+/** Everyone with money, plus anyone whose repeat hasn't added anything yet. */
+private fun people(entries: List<MoneyEntry>, repeats: List<MoneyRepeat>): List<PersonBalance> {
+    val withMoney = Ledger.people(entries)
+    val known = withMoney.map { Ledger.key(it.name) }.toHashSet()
+    val waiting = repeats.filter { known.add(Ledger.key(it.person)) }.map { PersonBalance(it.person, 0, emptyList()) }
+    return waiting + withMoney
+}
+
+/** A repeat on someone's page: what it adds, when next, and Stop. */
+@Composable
+private fun RepeatCard(r: MoneyRepeat, onStop: () -> Unit) {
+    val gave = r.way == MoneyWay.GAVE
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Nomi.Mist)
+            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Nomi.White), contentAlignment = Alignment.Center) {
+            Text(REPEAT_MARK, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = if (gave) Nomi.Success else Nomi.Overdue)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Adds ${MoneyFormat.amount(r.amountMinor)} ${Repeats.label(r.every)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (gave) Nomi.Success else Nomi.Overdue,
+            )
+            val next = Repeats.next(r)
+            Text(
+                listOfNotNull(
+                    if (gave) "to what they owe you" else "to what you owe",
+                    next?.let { "next " + MoneyFormat.dayInSentence(it) },
+                    r.times?.let { "${r.added} of $it added" },
+                    r.note.takeIf { it.isNotBlank() },
+                ).joinToString(" \u00B7 "),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Text(
+            "Stop",
+            style = MaterialTheme.typography.labelLarge,
+            color = Nomi.Caramel,
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button, onClickLabel = "Stop repeating", onClick = onStop)
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+        )
+    }
+}
 
 /**
  * Money: who owes whom. People with what is still open, totals for what you'll get and what you
@@ -123,6 +188,9 @@ fun MoneyRoot(
 ) {
     val graph = LocalContext.current.graph
     val entries by graph.money.entries.collectAsState(initial = null)
+    val repeats by graph.money.repeats.collectAsState(initial = emptyList())
+    // Repeating amounts due by today are added when Money opens.
+    LaunchedEffect(Unit) { runCatching { graph.money.catchUp() } }
     if (locked) {
         MoneyLocked(env, dragHandle, onBack = { onNavigate(PanelScreen.List()) })
         return
@@ -130,15 +198,15 @@ fun MoneyRoot(
     val list = entries ?: return
     when (screen) {
         is PanelScreen.MoneyPerson -> {
-            val person = Ledger.people(list).firstOrNull { Ledger.key(it.name) == Ledger.key(screen.name) }
+            val person = people(list, repeats).firstOrNull { Ledger.key(it.name) == Ledger.key(screen.name) }
             if (person == null) {
                 LaunchedEffect(Unit) { onNavigate(PanelScreen.Money) }
                 return
             }
-            MoneyPersonPanel(env, person, dragHandle, onNavigate, onNotice, onClose)
+            MoneyPersonPanel(env, person, repeats.filter { Ledger.key(it.person) == Ledger.key(person.name) }, dragHandle, onNavigate, onNotice, onClose)
         }
         is PanelScreen.MoneyEdit -> MoneyEditPanel(env, screen, list, dragHandle, onNavigate, onNotice)
-        else -> MoneyHome(env, list, dragHandle, onNavigate, onClose)
+        else -> MoneyHome(env, list, repeats, dragHandle, onNavigate, onClose)
     }
 }
 
@@ -197,8 +265,8 @@ private fun MoneyLockPill(env: PanelEnv) {
 }
 
 @Composable
-private fun MoneyHome(env: PanelEnv, entries: List<MoneyEntry>, dragHandle: Modifier, onNavigate: (PanelScreen) -> Unit, onClose: () -> Unit) {
-    val people = Ledger.people(entries)
+private fun MoneyHome(env: PanelEnv, entries: List<MoneyEntry>, repeats: List<MoneyRepeat>, dragHandle: Modifier, onNavigate: (PanelScreen) -> Unit, onClose: () -> Unit) {
+    val people = people(entries, repeats)
     val totals = Ledger.totals(entries)
     Column(Modifier.fillMaxSize()) {
         SheetTop(dragHandle, grabBar = false) {
@@ -233,7 +301,7 @@ private fun MoneyHome(env: PanelEnv, entries: List<MoneyEntry>, dragHandle: Modi
             } else {
                 LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)) {
                     items(people, key = { Ledger.key(it.name) }) { p ->
-                        PersonRow(p) { onNavigate(PanelScreen.MoneyPerson(p.name)) }
+                        PersonRow(p, repeats.firstOrNull { Ledger.key(it.person) == Ledger.key(p.name) }) { onNavigate(PanelScreen.MoneyPerson(p.name)) }
                         HorizontalDivider(color = Nomi.Line)
                     }
                 }
@@ -269,8 +337,8 @@ private fun RowScope.Total(label: String, minor: Long, ink: Color, background: C
 }
 
 @Composable
-private fun PersonRow(p: PersonBalance, onClick: () -> Unit) {
-    val last = p.entries.first()
+private fun PersonRow(p: PersonBalance, repeat: MoneyRepeat?, onClick: () -> Unit) {
+    val last = p.entries.firstOrNull()
     Row(
         Modifier
             .fillMaxWidth()
@@ -283,7 +351,11 @@ private fun PersonRow(p: PersonBalance, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                MoneyFormat.day(last.date) + if (last.note.isNotBlank()) " \u00B7 " + last.note else "",
+                when {
+                    repeat != null -> "$REPEAT_MARK " + MoneyFormat.amount(repeat.amountMinor) + " " + Repeats.label(repeat.every)
+                    last != null -> MoneyFormat.day(last.date) + if (last.note.isNotBlank()) " \u00B7 " + last.note else ""
+                    else -> ""
+                },
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -291,6 +363,7 @@ private fun PersonRow(p: PersonBalance, onClick: () -> Unit) {
         }
         Column(horizontalAlignment = Alignment.End) {
             when {
+                last == null && repeat != null -> Text("Starts " + MoneyFormat.dayInSentence(repeat.start), style = MaterialTheme.typography.labelMedium, color = Nomi.Muted)
                 p.owesYou -> {
                     Text(MoneyFormat.amount(p.balanceMinor), style = MaterialTheme.typography.labelLarge, color = Nomi.Success)
                     Text("owes you", style = MaterialTheme.typography.labelSmall, color = Nomi.Success)
@@ -347,6 +420,7 @@ private fun MoneyBar(hand: Hand, onBack: () -> Unit, onClose: () -> Unit, main: 
 private fun MoneyPersonPanel(
     env: PanelEnv,
     p: PersonBalance,
+    repeats: List<MoneyRepeat>,
     dragHandle: Modifier,
     onNavigate: (PanelScreen) -> Unit,
     onNotice: (Notice) -> Unit,
@@ -369,6 +443,15 @@ private fun MoneyPersonPanel(
             }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+            items(repeats, key = { "repeat-" + it.id }) { r ->
+                RepeatCard(r) {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    scope.launch {
+                        graph.money.stopRepeat(r.id)
+                        onNotice(Notice("Stopped. What it added stays.") { graph.money.stopRepeat(r.id, stopped = false) })
+                    }
+                }
+            }
             items(p.entries, key = { it.id }) { e ->
                 Row(
                     Modifier
@@ -388,7 +471,7 @@ private fun MoneyPersonPanel(
                     Column(Modifier.weight(1f)) {
                         Text(if (gave) "You gave" else "You got", style = MaterialTheme.typography.labelLarge)
                         Text(
-                            MoneyFormat.day(e.date) + if (e.note.isNotBlank()) " \u00B7 " + e.note else "",
+                            MoneyFormat.day(e.date) + (if (e.auto) " \u00B7 $REPEAT_MARK repeat" else "") + if (e.note.isNotBlank()) " \u00B7 " + e.note else "",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -451,20 +534,29 @@ private fun MoneyEditPanel(
     var way by remember(screen) { mutableStateOf(editing?.way ?: MoneyWay.GAVE) }
     var date by remember(screen) { mutableStateOf(editing?.date ?: LocalDate.now()) }
     var note by remember(screen) { mutableStateOf(editing?.note.orEmpty()) }
+    // Only new money can repeat: null is once.
+    var every by remember(screen) { mutableStateOf<RepeatEvery?>(null) }
+    var times by remember(screen) { mutableStateOf("") }
     var tried by remember { mutableStateOf(false) }
     val parsed = Amount.parse(amount, MoneyFormat.digits)
     val nameOk = person.isNotBlank()
+    val timesParsed = times.trim().toIntOrNull()
+    val timesOk = times.isBlank() || (timesParsed != null && timesParsed in 1..Repeats.MOST_TIMES)
 
     fun save() {
         tried = true
         val minor = parsed ?: return
-        if (!nameOk) return
+        if (!nameOk || !timesOk) return
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        val repeatEvery = every
         scope.launch {
-            if (editing != null) {
-                graph.money.edit(editing.id, person, minor, way, date, note)
-            } else {
-                graph.money.add(person, minor, way, date, note)
+            when {
+                editing != null -> graph.money.edit(editing.id, person, minor, way, date, note)
+                repeatEvery != null -> {
+                    val id = graph.money.repeat(person, minor, way, repeatEvery, date, timesParsed, note)
+                    onNotice(Notice("Adds ${MoneyFormat.amount(minor)} ${Repeats.label(repeatEvery)}. Stop it on ${person.trim()}'s page.") { graph.money.stopRepeat(id) })
+                }
+                else -> graph.money.add(person, minor, way, date, note)
             }
             onNavigate(PanelScreen.MoneyPerson(person.trim()))
         }
@@ -519,19 +611,64 @@ private fun MoneyEditPanel(
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                 big = true,
             )
+            if (editing == null) {
+                Text("Repeat", style = MaterialTheme.typography.labelLarge)
+                Segmented(
+                    options = listOf(null, RepeatEvery.DAY, RepeatEvery.WEEK, RepeatEvery.MONTH),
+                    selected = every,
+                    label = {
+                        when (it) {
+                            null -> "Once"
+                            RepeatEvery.DAY -> "Daily"
+                            RepeatEvery.WEEK -> "Weekly"
+                            RepeatEvery.MONTH -> "Monthly"
+                        }
+                    },
+                    onSelect = {
+                        every = it
+                        // Money added once can't be in the future.
+                        if (it == null && date.isAfter(LocalDate.now())) date = LocalDate.now()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val repeating = every
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("When", style = MaterialTheme.typography.labelLarge)
+                Text(if (repeating != null) "Starts" else "When", style = MaterialTheme.typography.labelLarge)
                 Pill(
                     MoneyFormat.day(date),
                     Nomi.LaterBg,
                     Nomi.LaterInk,
                     onClick = {
                         DatePickerDialog(context, { _, y, m, d -> date = LocalDate.of(y, m + 1, d) }, date.year, date.monthValue - 1, date.dayOfMonth).apply {
-                            datePicker.maxDate = System.currentTimeMillis()
+                            if (repeating == null) datePicker.maxDate = System.currentTimeMillis()
                         }.show()
                     },
                 )
                 if (date != LocalDate.now()) Pill("Today", Nomi.Mist, Nomi.CocoaBody, onClick = { date = LocalDate.now() })
+                if (repeating != null && date != LocalDate.now().plusDays(1)) Pill("Tomorrow", Nomi.Mist, Nomi.CocoaBody, onClick = { date = LocalDate.now().plusDays(1) })
+            }
+            if (repeating != null) {
+                Field(
+                    value = times,
+                    onChange = { times = it.filter(Char::isDigit).take(4) },
+                    label = "How many times",
+                    placeholder = "Until you stop it",
+                    error = if (tried && !timesOk) "A number from 1 to ${Repeats.MOST_TIMES}, or leave it empty" else null,
+                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                )
+                val each = parsed?.let { MoneyFormat.amount(it) } ?: "the amount"
+                val toWhat = if (way == MoneyWay.GAVE) "what they owe you" else "what you owe them"
+                val first = when {
+                    date.isAfter(LocalDate.now()) -> "from " + MoneyFormat.dayInSentence(date)
+                    date == LocalDate.now() -> "from today, starting now"
+                    else -> "from " + MoneyFormat.dayInSentence(date) + " (the days since then are added now)"
+                }
+                Text(
+                    "Adds $each to $toWhat ${Repeats.label(repeating)}, $first" +
+                        (timesParsed?.takeIf { timesOk }?.let { ", $it ${if (it == 1) "time" else "times"}" } ?: ", until you stop it") + ".",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             Field(
                 value = note,

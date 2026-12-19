@@ -43,6 +43,7 @@ class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        googleStep = savedInstanceState?.getString("googleStep")?.let { name -> GoogleStep.entries.firstOrNull { it.name == name } }
         access = readAccess()
         setContent {
             NomiTheme {
@@ -68,6 +69,8 @@ class HomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         access = readAccess()
+        // Repeating money due today shows in the totals here.
+        lifecycleScope.launch { runCatching { graph.money.catchUp() } }
         val s = graph.settings.current
         if (s.onboarded && s.bubbleOn && access.overlay) BubbleService.start(this)
     }
@@ -116,6 +119,49 @@ class HomeActivity : ComponentActivity() {
                 }
                 .onFailure { toast("That file isn't a Nomi backup, or it can't be read.") }
         }
+    }
+
+    // Google account backup. Google's own screen picks the account and asks for the OK.
+    private var googleStep: GoogleStep? = null
+
+    private enum class GoogleStep { LINK, BACK_UP }
+
+    private val googleConsent = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val step = googleStep
+        googleStep = null
+        when (val a = graph.google.tokenFrom(this, r.data)) {
+            is io.github.harshaggarwal18.nomi.data.GoogleBackup.Access.Token -> if (step != null) googleNext(step, a.token)
+            is io.github.harshaggarwal18.nomi.data.GoogleBackup.Access.Failed -> toast(a.message)
+            is io.github.harshaggarwal18.nomi.data.GoogleBackup.Access.NeedsYou -> toast("Not linked.")
+        }
+    }
+
+    private fun withGoogle(step: GoogleStep) {
+        lifecycleScope.launch {
+            when (val a = graph.google.authorize(this@HomeActivity)) {
+                is io.github.harshaggarwal18.nomi.data.GoogleBackup.Access.Token -> googleNext(step, a.token)
+                is io.github.harshaggarwal18.nomi.data.GoogleBackup.Access.NeedsYou -> {
+                    googleStep = step
+                    runCatching { googleConsent.launch(androidx.activity.result.IntentSenderRequest.Builder(a.intent.intentSender).build()) }
+                        .onFailure { toast("Couldn't open Google's sign-in screen.") }
+                }
+                is io.github.harshaggarwal18.nomi.data.GoogleBackup.Access.Failed -> toast(a.message)
+            }
+        }
+    }
+
+    private fun googleNext(step: GoogleStep, token: String) {
+        lifecycleScope.launch {
+            when (step) {
+                GoogleStep.LINK -> toast(graph.google.link(token))
+                GoogleStep.BACK_UP -> toast(if (graph.google.backUp(token, force = true)) "Backed up to your Google account." else graph.google.status.value.problem ?: "Couldn't back up just now.")
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        googleStep?.let { outState.putString("googleStep", it.name) }
     }
 
     // One file the person creates, usually in Google Drive: Nomi keeps rewriting it and Drive uploads it.
@@ -215,6 +261,14 @@ class HomeActivity : ComponentActivity() {
         panelSize = { go(io.github.harshaggarwal18.nomi.panel.PanelActivity.resizeIntent(this)) },
         chooseBackupFolder = { runCatching { pickBackupFolder.launch(null) } },
         chooseBackupFile = { runCatching { pickBackupFile.launch(io.github.harshaggarwal18.nomi.data.Backup.FILE_NAME) } },
+        linkGoogle = { withGoogle(GoogleStep.LINK) },
+        googleBackupNow = { withGoogle(GoogleStep.BACK_UP) },
+        unlinkGoogle = {
+            lifecycleScope.launch {
+                graph.google.unlink(this@HomeActivity)
+                toast("Unlinked. Your backup stays in your Google account; link again to bring it back.")
+            }
+        },
         restoreBackup = { runCatching { pickRestoreFile.launch(arrayOf("application/json", "application/octet-stream", "text/*")) } },
         saveBackupCopy = { runCatching { saveBackupCopy.launch("Nomi backup ${java.time.LocalDate.now()}.json") } },
         stopBackup = {
@@ -249,6 +303,10 @@ class AccessActions(
     val chooseBackupFolder: () -> Unit = {},
     /** Create one backup file, usually in Google Drive, through the system's Save screen. */
     val chooseBackupFile: () -> Unit = {},
+    /** Link a Google account: brings in its backup, if any, then keeps backing up there. */
+    val linkGoogle: () -> Unit = {},
+    val googleBackupNow: () -> Unit = {},
+    val unlinkGoogle: () -> Unit = {},
     val restoreBackup: () -> Unit = {},
     val saveBackupCopy: () -> Unit = {},
     val stopBackup: () -> Unit = {},

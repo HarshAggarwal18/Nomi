@@ -16,7 +16,9 @@ import androidx.room.Update
 import io.github.harshaggarwal18.nomi.core.Flavour
 import io.github.harshaggarwal18.nomi.core.Kind
 import io.github.harshaggarwal18.nomi.core.MoneyEntry
+import io.github.harshaggarwal18.nomi.core.MoneyRepeat
 import io.github.harshaggarwal18.nomi.core.MoneyWay
+import io.github.harshaggarwal18.nomi.core.RepeatEvery
 import io.github.harshaggarwal18.nomi.core.Thought
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -96,7 +98,44 @@ data class MoneyEntity(
     val note: String,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Added by a repeat, not by hand. Added in version 4. */
+    @ColumnInfo(defaultValue = "0") val auto: Boolean = false,
 )
+
+/** An amount added to someone by itself every day, week or month. Added in version 4. [start] is an epoch day. */
+@Entity(tableName = "money_repeat")
+data class MoneyRepeatEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val person: String,
+    val amountMinor: Long,
+    val way: String,
+    val every: String,
+    val start: Long,
+    val added: Int,
+    val times: Int?,
+    val note: String,
+    val stopped: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Dao
+interface MoneyRepeatDao {
+    @Query("SELECT * FROM money_repeat ORDER BY createdAt")
+    fun observe(): Flow<List<MoneyRepeatEntity>>
+
+    @Query("SELECT * FROM money_repeat ORDER BY createdAt")
+    suspend fun all(): List<MoneyRepeatEntity>
+
+    @Query("SELECT * FROM money_repeat WHERE id = :id")
+    suspend fun get(id: Long): MoneyRepeatEntity?
+
+    @Insert
+    suspend fun insert(entity: MoneyRepeatEntity): Long
+
+    @Update
+    suspend fun update(entity: MoneyRepeatEntity)
+}
 
 @Dao
 interface MoneyDao {
@@ -120,14 +159,15 @@ interface MoneyDao {
 }
 
 @Database(
-    entities = [ThoughtEntity::class, MoneyEntity::class],
-    version = 3,
+    entities = [ThoughtEntity::class, MoneyEntity::class, MoneyRepeatEntity::class],
+    version = 4,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class NomiDatabase : RoomDatabase() {
     abstract fun thoughts(): ThoughtDao
     abstract fun money(): MoneyDao
+    abstract fun repeats(): MoneyRepeatDao
 
     companion object {
         /** [name] is only changed by tests, so they never touch the database the app itself has open. */
@@ -161,4 +201,18 @@ fun MoneyEntity.toEntry(): MoneyEntry = MoneyEntry(
     date = LocalDate.ofEpochDay(date),
     note = note,
     createdAt = createdAt.toLocal(),
+    auto = auto,
+)
+
+fun MoneyRepeatEntity.toRepeat(): MoneyRepeat = MoneyRepeat(
+    id = id,
+    person = person,
+    amountMinor = amountMinor,
+    way = if (way == MoneyWay.GOT.name) MoneyWay.GOT else MoneyWay.GAVE,
+    every = RepeatEvery.entries.firstOrNull { it.name == every } ?: RepeatEvery.DAY,
+    start = LocalDate.ofEpochDay(start),
+    added = added,
+    times = times,
+    note = note,
+    stopped = stopped,
 )

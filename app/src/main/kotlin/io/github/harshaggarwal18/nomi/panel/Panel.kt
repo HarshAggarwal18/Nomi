@@ -1,5 +1,8 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.core.PanelFit
+import androidx.compose.ui.unit.Density
+import androidx.compose.runtime.CompositionLocalProvider
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -319,17 +322,21 @@ fun PanelRoot(
             is PanelScreen.Incoming -> if (ShareCodec.decode(screen.payload, now).isNullOrEmpty()) NomiArt.faceConfused else NomiArt.faceExcited
             else -> null
         }
-        val cloudSpace = if (cloudPicture != null) CLOUD_ABOVE else 0.dp
+        val share = if (resizing) tryHeight else settings.panelHeight
+        val widthShare = if (resizing) tryWidth else settings.panelWidth
+        // A panel shrunk for one hand draws its words, pictures and spacing smaller too, so it
+        // still shows about as much as a full one.
+        val fit = PanelFit.scale(height = share, width = widthShare)
+        val small = remember(density, fit) { Density(density.density * fit, density.fontScale) }
+        val cloudSpace = if (cloudPicture != null) CLOUD_ABOVE * fit else 0.dp
         val room = maxHeight - top - bottom - 12.dp - cloudSpace
         // Listening, one thought, a form or a shared link are as tall as their content.
         val wrap = screen is PanelScreen.Voice || screen is PanelScreen.Item || screen is PanelScreen.MoneyEdit || screen is PanelScreen.Incoming
-        val share = if (resizing) tryHeight else settings.panelHeight
         val target: Dp = when {
             (expanded && !resizing) || keyboardUp -> room
             else -> min(room, maxHeight * share)
         }
         val height by animateDpAsState(target, spring(dampingRatio = 0.9f, stiffness = 900f), label = "sheet")
-        val widthShare = if (resizing) tryWidth else settings.panelWidth
         val sheetWidth = maxWidth * widthShare
         val side = if (hand == Hand.LEFT) Alignment.BottomStart else Alignment.BottomEnd
 
@@ -471,6 +478,7 @@ fun PanelRoot(
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { /* keep taps inside */ }
                         .padding(bottom = bottom)
                 ) {
+                    CompositionLocalProvider(LocalDensity provides small) {
                     when (screen) {
                         is PanelScreen.List, PanelScreen.Resize -> {
                             val list = screen as? PanelScreen.List ?: PanelScreen.List()
@@ -504,7 +512,7 @@ fun PanelRoot(
                                             height = tryHeight,
                                             width = tryWidth,
                                             hand = tryHand,
-                                            fits = fitsAbout(min(room, screenH * tryHeight)),
+                                            fits = fitsAbout(min(room, screenH * tryHeight) / fit),
                                             onHeight = { tryHeight = it },
                                             onWidth = { tryWidth = it },
                                             onHand = { tryHand = it },
@@ -581,9 +589,10 @@ fun PanelRoot(
                         )
                         is PanelScreen.Note -> Unit
                     }
+                    }
                 }
             }
-            if (cloudPicture != null) {
+            if (cloudPicture != null) CompositionLocalProvider(LocalDensity provides small) {
                 BigCloud(
                     picture = cloudPicture,
                     moment = cloudMoment,
@@ -624,19 +633,20 @@ fun PanelRoot(
         // Drag a task down: times to put it off to, over the typing box.
         val held = drag.thought
         if (held != null && held.kind == Kind.TASK) {
-            PutOffTiles(
-                drag = drag,
-                choices = PutOff.choices(now),
-                now = now,
-                use24h = env.use24h,
-                modifier = Modifier
-                    .align(side)
-                    .width(sheetWidth)
-                    .padding(bottom = bottom),
-            )
+            Box(Modifier.align(side).width(sheetWidth).padding(bottom = bottom)) {
+                CompositionLocalProvider(LocalDensity provides small) {
+                    PutOffTiles(
+                        drag = drag,
+                        choices = PutOff.choices(now),
+                        now = now,
+                        use24h = env.use24h,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         }
         if (resizing) ThumbReach(hand = tryHand, bottomInset = bottom)
-        LiftedCard(drag)
+        CompositionLocalProvider(LocalDensity provides small) { LiftedCard(drag) }
 
         AnimatedVisibility(
             visible = notice != null,

@@ -72,6 +72,7 @@ fun Home(access: Access, actions: AccessActions) {
     val deleted by graph.repo.deleted.collectAsState(initial = emptyList())
     val money by graph.money.entries.collectAsState(initial = emptyList())
     val backup by graph.backup.status.collectAsState()
+    val googleStatus by graph.google.status.collectAsState()
     val scope = rememberCoroutineScope()
     var showLicenses by remember { mutableStateOf(false) }
     var showDeleted by remember { mutableStateOf(false) }
@@ -180,9 +181,10 @@ fun Home(access: Access, actions: AccessActions) {
             Gesture("Hold a task, drag down", "Put it off: tonight, tomorrow\u2026")
             Gesture("Hold a task, let go", "Pick some and share")
             Gesture("Pinch the list", "Simple \u2194 Detailed")
-            Gesture("Hold the big ${NomiArt.name}", "Fit the panel to your thumb")
+            Gesture("Hold the big ${NomiArt.name}", "Fit the panel to your thumb; a smaller panel gets smaller text")
             Gesture("Lock beside the typing box", "Private (fingerprint)")
             Gesture("Money button, bottom of the list", "Who owes whom")
+            Gesture("Money \u203A Add \u203A Repeat", "Add an amount every day, week or month")
             Gesture("Share text from any app", "Lands in a Nomi note")
             Gesture("Drag ${NomiArt.name} to \u2715", "Hide it")
         }
@@ -304,6 +306,7 @@ fun Home(access: Access, actions: AccessActions) {
                 "Unfinished words are kept as a draft until you save them. Deleted thoughts wait here for 30 days.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            GoogleBlock(settings.googleAccount, googleStatus, actions)
             BackupBlock(settings.backupFolder, settings.backupFile, settings.backupPrivate, backup, actions)
             LinkRow(
                 text = if (deleted.isEmpty()) "Recently deleted: empty" else "Recently deleted (${deleted.size})",
@@ -492,16 +495,9 @@ private fun BackupBlock(folder: String?, file: String?, includePrivate: Boolean,
     val graph = LocalContext.current.graph
     val scope = rememberCoroutineScope()
     if (folder == null && file == null) {
-        Text(
-            "Uninstalling Nomi wipes its storage. Keep a backup in Google Drive and it survives, even on a new phone signed in to the same Google account. Restore it after installing.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        ClayButton("Back up to Google Drive", onClick = actions.chooseBackupFile)
-        Text(
-            "On the Save screen, open the menu (\u2630) and pick Drive, then Save. Nomi never signs in: the Drive app uploads the file.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        LinkRow("Or keep it in a folder on this phone", onClick = actions.chooseBackupFolder)
+        // The account backup above is the main one; a file is for people who want to hold it themselves.
+        LinkRow("Or keep a backup file you can see (Drive, Documents\u2026)", onClick = actions.chooseBackupFile)
+        LinkRow("Or a folder on this phone", onClick = actions.chooseBackupFolder)
     } else {
         val name = if (file != null) remember(file) { graph.backup.fileName(file) } else remember(folder) { graph.backup.folderName(folder!!) } ?: "your folder"
         val line = when {
@@ -525,6 +521,34 @@ private fun BackupBlock(folder: String?, file: String?, includePrivate: Boolean,
     }
     LinkRow("Restore from a backup file", onClick = actions.restoreBackup)
     LinkRow("Save a copy somewhere else", onClick = actions.saveBackupCopy)
+}
+
+/** "Back up to my Google account": link, then it backs up by itself. */
+@Composable
+private fun GoogleBlock(account: String?, status: io.github.harshaggarwal18.nomi.data.BackupStatus, actions: AccessActions) {
+    if (account == null) {
+        Text(
+            "Uninstalling Nomi wipes its storage. Link your Google account and Nomi backs up by itself to a private folder in your Google Drive. On a new phone, link the same account to bring everything back.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        ClayButton("Link Google account", onClick = actions.linkGoogle)
+        return
+    }
+    val line = when {
+        status.problem != null -> status.problem
+        status.lastAt != null -> "Backing up to $account \u00B7 saved ${android.text.format.DateUtils.getRelativeTimeSpanString(status.lastAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)}"
+        else -> "Backing up to $account"
+    }
+    Text(line, style = MaterialTheme.typography.bodySmall, color = if (status.problem != null) Nomi.Overdue else Nomi.CocoaBody)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallAction("Back up now", primary = true, onClick = actions.googleBackupNow)
+        SmallAction("Bring back", primary = false, onClick = actions.linkGoogle)
+        SmallAction("Unlink", primary = false, onClick = actions.unlinkGoogle)
+    }
+    Text(
+        "Kept in a hidden folder only Nomi can open. Unlinking keeps the backup there; you can delete it in your Google account\u2019s Drive settings.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

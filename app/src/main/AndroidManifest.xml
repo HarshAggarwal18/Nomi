@@ -18,6 +18,11 @@
         speech service turns it into text.
     -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!--
+        Only for "Back up to my Google account", after you link it: Nomi talks to Google Drive
+        (www.googleapis.com) and nothing else. Without a linked account it never goes online.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Lets Nomi find the phone's speech service on Android 11 and newer. -->
     <queries>

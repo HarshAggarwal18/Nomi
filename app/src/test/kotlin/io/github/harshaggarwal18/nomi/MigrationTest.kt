@@ -95,6 +95,46 @@ class MigrationTest {
         assertTrue("the money table starts empty", money.isEmpty())
     }
 
+    /** Someone updating from 0.3 or 0.4: money stays, nothing is marked as repeated, and repeats start empty. */
+    @Test
+    fun version3DatabaseOpensWithRepeatsAdded() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val file = context.getDatabasePath(TEST_DB)
+        file.parentFile?.mkdirs()
+        file.delete()
+
+        val schema = JSONObject(File("schemas/io.github.harshaggarwal18.nomi.data.NomiDatabase/3.json").readText())
+            .getJSONObject("database")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            val entities = schema.getJSONArray("entities")
+            for (e in 0 until entities.length()) {
+                val entity = entities.getJSONObject(e)
+                val table = entity.getString("tableName")
+                db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (i in 0 until indices.length()) {
+                    db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+            db.execSQL(
+                "INSERT INTO money (id, person, amountMinor, way, date, note, createdAt, updatedAt) " +
+                    "VALUES (7, 'Riya', 100000, 'GOT', 20000, 'Borrowed', 1000, 1000)"
+            )
+            db.version = 3
+        }
+
+        val room = NomiDatabase.create(context, TEST_DB)
+        val money = room.money().all()
+        val repeats = room.repeats().all()
+        room.close()
+
+        assertEquals(listOf("Riya"), money.map { it.person })
+        assertTrue("not a repeat", !money.single().auto)
+        assertTrue("the repeats table starts empty", repeats.isEmpty())
+    }
+
     private companion object {
         /**
          * Not "nomi.db": the app opens that one itself when the test starts (it clears out old
