@@ -134,6 +134,7 @@ fun ItemPanel(env: PanelEnv, id: Long, dragHandle: Modifier, onBack: () -> Unit,
                     Text(t.text, fontSize = 17.sp, lineHeight = 25.sp, style = MaterialTheme.typography.bodyLarge, color = Nomi.CocoaBody)
                 }
             }
+            t.recording?.let { name -> PlayRecording(name) }
             Text(
                 "Caught " + TimeLabel.day(t.createdAt, env.now).replaceFirstChar { it.lowercase() } + ", " + TimeLabel.time(t.createdAt, env.use24h),
                 style = MaterialTheme.typography.bodySmall,
@@ -306,4 +307,56 @@ fun ReminderChoices(
             }
         }
     }
+}
+
+
+/** Plays a voice note's recording: decrypted into a temporary file only while it plays. */
+@androidx.compose.runtime.Composable
+private fun PlayRecording(name: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val graph = context.graph
+    var player by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.media.MediaPlayer?>(null) }
+    var temp by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<java.io.File?>(null) }
+    var problem by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    fun stop() {
+        runCatching { player?.release() }
+        player = null
+        temp?.delete()
+        temp = null
+    }
+    androidx.compose.runtime.DisposableEffect(name) { onDispose { stop() } }
+    val playing = player != null
+    io.github.harshaggarwal18.nomi.ui.Pill(
+        when {
+            problem -> "Recording can't be played"
+            playing -> "\u25A0  Stop"
+            else -> "\u25B6  Play recording"
+        },
+        Nomi.LaterBg,
+        Nomi.LaterInk,
+        onClick = {
+            if (playing) {
+                stop()
+                return@Pill
+            }
+            val sound = graph.voiceNotes.audio(name)
+            if (sound == null) {
+                problem = true
+                return@Pill
+            }
+            val f = java.io.File(context.cacheDir, "play-${System.currentTimeMillis()}.aac").apply { writeBytes(sound) }
+            temp = f
+            runCatching {
+                player = android.media.MediaPlayer().apply {
+                    setDataSource(f.path)
+                    setOnCompletionListener { stop() }
+                    prepare()
+                    start()
+                }
+            }.onFailure {
+                problem = true
+                stop()
+            }
+        },
+    )
 }

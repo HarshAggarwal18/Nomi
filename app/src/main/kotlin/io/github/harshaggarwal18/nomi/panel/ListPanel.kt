@@ -1,5 +1,7 @@
 package io.github.harshaggarwal18.nomi.panel
 
+import io.github.harshaggarwal18.nomi.graph
+import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
@@ -1045,6 +1047,26 @@ internal fun ThoughtWords(
     full: Boolean = true,
 ) {
     val summary = t.summary
+    if (t.waitingForWords) {
+        val graph = androidx.compose.ui.platform.LocalContext.current.graph
+        val gemini by graph.voiceNotes.state.collectAsState()
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("\uD83C\uDF99 " + t.text, style = style, color = color, textDecoration = decoration)
+            Text(
+                when {
+                    t.isPrivate -> "Private: kept as a recording, not sent to Gemini"
+                    gemini == io.github.harshaggarwal18.nomi.data.GeminiState.NO_KEY -> "Add a Gemini key in Settings to turn this into words"
+                    gemini == io.github.harshaggarwal18.nomi.data.GeminiState.BAD_KEY -> "Gemini refused the key. Check it in Settings"
+                    gemini == io.github.harshaggarwal18.nomi.data.GeminiState.LIMIT -> "Gemini's free limit is used up for now. Nomi will try again"
+                    gemini == io.github.harshaggarwal18.nomi.data.GeminiState.OFFLINE -> "Waiting for internet to write it down"
+                    else -> "Gemini is writing it down\u2026"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Nomi.Muted,
+            )
+        }
+        return
+    }
     if (summary.isNullOrBlank()) {
         Text(t.text, style = style, color = color, textDecoration = decoration, modifier = modifier)
         return

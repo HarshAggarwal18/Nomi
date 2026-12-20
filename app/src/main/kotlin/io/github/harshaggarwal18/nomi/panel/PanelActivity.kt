@@ -178,16 +178,18 @@ class PanelActivity : FragmentActivity() {
     }
 
     private fun startVoice() {
-        if (!voice.available) {
+        val record = graph.settings.current.holdToRecord
+        val begin = { if (record) voice.startRecording() else voice.start() }
+        if (!record && !voice.available) {
             Toast.makeText(this, "This phone has no speech service, so type it instead.", Toast.LENGTH_LONG).show()
             if (screen is PanelScreen.Voice) navigate(PanelScreen.List(typing = true))
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            voice.start()
+            begin()
         } else {
             systemDialog = true
-            afterMic = { voice.start() }
+            afterMic = begin
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }

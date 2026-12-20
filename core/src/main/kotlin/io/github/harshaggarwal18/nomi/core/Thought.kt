@@ -25,6 +25,10 @@ data class Thought(
     val isPrivate: Boolean = false,
     /** A one- or two-line summary of a long thought. [text] always keeps every word. */
     val summary: String? = null,
+    /** The voice recording this thought came from (an encrypted file name), if any. */
+    val recording: String? = null,
+    /** A voice note still waiting for Gemini to turn it into words. */
+    val waitingForWords: Boolean = false,
 ) {
     val isDone: Boolean get() = doneAt != null
     val isDeleted: Boolean get() = deletedAt != null

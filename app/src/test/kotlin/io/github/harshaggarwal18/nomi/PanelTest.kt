@@ -551,7 +551,7 @@ class PanelTest {
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("src/test/screenshots/37_money_start_and_repeat.png")
         compose.onNodeWithText("Save").performScrollTo().performClick()
-        compose.waitUntil(5_000) { runBlocking { graph.money.repeats.first() }.isNotEmpty() }
+        compose.waitUntil(5_000) { runBlocking { graph.money.entries.first() }.filter { it.person == "Meera" }.sumOf { it.amountMinor } == 510000L }
         val kabir = graph.money.entries.first().filter { it.person == "Meera" }
         // Today's start (5000) plus today's first daily 100.
         assertEquals(500000L + 10000L, kabir.sumOf { it.amountMinor })
@@ -709,12 +709,116 @@ class PanelTest {
     @Test
     fun summariesCheckTheAi(): Unit = runBlocking {
         val words = "Umm so basically I need to call Riya tomorrow at 6 about the DBMS project because the report is due on Friday and she has the slides"
-        val good = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope) { "• Call Riya tomorrow at 6 about the DBMS report due Friday" }
+        val good = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope, ai = { "• Call Riya tomorrow at 6 about the DBMS report due Friday" })
         assertEquals("Call Riya tomorrow at 6 about the DBMS report due Friday", good.make(words))
-        val wrong = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope) { "Call Riya at 7" }
+        val wrong = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope, ai = { "Call Riya at 7" })
         assertEquals(io.github.harshaggarwal18.nomi.core.Summary.tidy(words), wrong.make(words))
-        val none = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope) { null }
+        val none = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope, ai = { null })
         assertEquals(null, none.make("Buy milk"))
+    }
+
+    /** A pretend Gemini that answers every request with [json] (as the model's text). */
+    private class FakeGeminiHttp(private val json: String, private val code: Int = 200) : Http {
+        val sent = mutableListOf<HttpRequest>()
+        override fun send(request: HttpRequest): HttpResponse {
+            sent += request
+            if (code != 200) return HttpResponse(code, """{"error":{"message":"API key not valid"}}""")
+            val body = org.json.JSONObject().put(
+                "candidates",
+                org.json.JSONArray().put(org.json.JSONObject().put("content", org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", json))))),
+            )
+            return HttpResponse(200, body.toString())
+        }
+    }
+
+    private fun voiceNotes(http: Http) = io.github.harshaggarwal18.nomi.data.VoiceNotes(app, graph.repo, graph.vault, http, clock = { now }, useWorkManager = false)
+
+    /** Record, save at once, then Gemini's words, summary and time replace the placeholder. */
+    @Test
+    fun voiceNoteBecomesWordsAndSummary(): Unit = runBlocking {
+        val words = "kal subah 9 baje mummy ko call karna hai train tickets ke baare mein aur Riya ko bolna hai paise nahi bheje abhi tak"
+        val gemini = FakeGeminiHttp("""{"words":"$words","summary":"Kal subah 9 baje mummy ko train tickets ke liye call; Riya ko bolna paise nahi bheje","remind_at":"${now.plusDays(1).toLocalDate()}T09:00"}""")
+        graph.vault.geminiKey = "AIzaTestKeyThatIsLongEnough123"
+        try {
+            val notes = voiceNotes(gemini)
+            val audio = File(app.cacheDir, "test.aac").apply { writeBytes(ByteArray(2000) { it.toByte() }) }
+            val id = notes.save(audio, 23_000, isPrivate = false)
+            assertFalse("plain recording removed", audio.exists())
+            val waiting = graph.repo.get(id)!!
+            assertEquals("Voice note \u00B7 0:23", waiting.text)
+            assertTrue(waiting.waitingForWords)
+            // Stored encrypted: the file is not the audio, but opens back to it.
+            val stored = File(app.filesDir, "recordings/" + waiting.recording).readBytes()
+            assertFalse(stored.contentEquals(ByteArray(2000) { it.toByte() }))
+            assertTrue(notes.audio(waiting.recording!!)!!.contentEquals(ByteArray(2000) { it.toByte() }))
+
+            assertTrue(notes.processAll())
+            val done = graph.repo.get(id)!!
+            assertEquals(words, done.text)
+            assertEquals("Kal subah 9 baje mummy ko train tickets ke liye call; Riya ko bolna paise nahi bheje", done.summary)
+            assertEquals(now.plusDays(1).toLocalDate().atTime(9, 0), done.remindAt)
+            assertFalse(done.waitingForWords)
+            val sent = org.json.JSONObject(gemini.sent.single().bodyText)
+            val audioPart = sent.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getJSONObject("inlineData")
+            assertEquals("audio sent", "audio/aac", audioPart.getString("mimeType"))
+            panel("38_voice_note_words", PanelScreen.List())
+        } finally {
+            graph.vault.geminiKey = null
+        }
+    }
+
+    /** Private voice notes keep their recording and are never sent. */
+    @Test
+    fun privateVoiceNotesStayOnThePhone(): Unit = runBlocking {
+        val gemini = FakeGeminiHttp("""{"words":"secret","summary":"","remind_at":""}""")
+        graph.vault.geminiKey = "AIzaTestKeyThatIsLongEnough123"
+        try {
+            val notes = voiceNotes(gemini)
+            val id = notes.save(File(app.cacheDir, "p.aac").apply { writeBytes(ByteArray(100)) }, 5_000, isPrivate = true)
+            notes.processAll()
+            assertTrue(gemini.sent.isEmpty())
+            assertTrue(graph.repo.get(id)!!.waitingForWords)
+        } finally {
+            graph.vault.geminiKey = null
+        }
+    }
+
+    /** Without a key, voice notes wait and say why. */
+    @Test
+    fun voiceNotesWaitForAKey(): Unit = runBlocking {
+        val notes = voiceNotes(FakeGeminiHttp("{}"))
+        notes.save(File(app.cacheDir, "w.aac").apply { writeBytes(ByteArray(100)) }, 12_000, isPrivate = false)
+        assertTrue(notes.processAll())
+        assertEquals(io.github.harshaggarwal18.nomi.data.GeminiState.NO_KEY, notes.state.value)
+        panel("39_voice_note_waiting", PanelScreen.List())
+        compose.onNodeWithText("Add a Gemini key in Settings to turn this into words").assertExists()
+    }
+
+    /** A refused key is caught before it is saved. */
+    @Test
+    fun aBadKeyIsNotSaved(): Unit = runBlocking {
+        val said = voiceNotes(FakeGeminiHttp("{}", code = 400)).setKey("AIzaWrongKeyButLongEnough12345")
+        assertTrue(said!!.contains("refused"))
+        assertEquals(null, graph.vault.geminiKey)
+    }
+
+    /** Long typed thoughts are summarized by Gemini; private ones never go to it. */
+    @Test
+    fun geminiSummarizesTypedThoughtsButNotPrivateOnes(): Unit = runBlocking {
+        val words = "I need to call Riya tomorrow at 6 about the DBMS project because the report is due on Friday and she has the slides"
+        var asked = 0
+        val cloud = io.github.harshaggarwal18.nomi.data.SummaryMaker { asked++; "Call Riya tomorrow at 6 about the DBMS report due Friday" }
+        val s = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope, ai = { null }, cloud = { cloud })
+        graph.settings.update { it.copy(summaries = true) }
+        val open = graph.repo.add(words, Kind.TASK, null, null)
+        val secret = graph.repo.add(words + " and the locker code", Kind.TASK, null, null, isPrivate = true)
+        s.request(open, words)
+        s.request(secret, words + " and the locker code")
+        repeat(100) { if (graph.repo.get(open)?.summary == null) Thread.sleep(50) }
+        assertEquals("asked=$asked pick=${io.github.harshaggarwal18.nomi.core.Summary.pick(words, "Call Riya tomorrow at 6 about the DBMS report due Friday")} on=${graph.settings.current.summaries}", "Call Riya tomorrow at 6 about the DBMS report due Friday", graph.repo.get(open)!!.summary)
+        Thread.sleep(300)
+        assertEquals("only the open one went to Gemini", 1, asked)
+        graph.settings.update { it.copy(summaries = false) }
     }
 
     /** Summaries survive a reinstall with the rest. */

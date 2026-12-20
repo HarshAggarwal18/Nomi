@@ -67,6 +67,8 @@ data class NomiSettings(
     val clearDone: ClearDone = ClearDone.DAY,
     /** A one- or two-line summary over long thoughts, made on the phone. The full words are always kept. */
     val summaries: Boolean = true,
+    /** Holding Nomi records a voice note (Gemini writes the words) instead of live speech-to-text. */
+    val holdToRecord: Boolean = true,
 ) {
     /** The icon the launcher should show. */
     val launcherIcon: AppIcon get() = if (appIcon != AppIcon.MATCH) appIcon else when (avatar) {
@@ -138,6 +140,7 @@ class SettingsStore(context: Context) {
             putBoolean("sounds", next.sounds)
             putString("clearDone", next.clearDone.name)
             putBoolean("summaries", next.summaries)
+            putBoolean("holdToRecord", next.holdToRecord)
             putBoolean("bubbleBackdrop", next.bubbleBackdrop)
             putString("googleAccount", next.googleAccount)
         }
@@ -186,6 +189,7 @@ class SettingsStore(context: Context) {
         googleAccount = prefs.getString("googleAccount", null),
         clearDone = enumOr(prefs.getString("clearDone", null), ClearDone.DAY),
         summaries = prefs.getBoolean("summaries", true),
+        holdToRecord = prefs.getBoolean("holdToRecord", true),
     )
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, fallback: T): T =

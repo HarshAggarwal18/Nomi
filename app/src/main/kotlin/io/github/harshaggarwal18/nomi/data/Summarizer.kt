@@ -11,6 +11,7 @@ import com.google.mlkit.genai.summarization.SummarizationRequest
 import com.google.mlkit.genai.summarization.SummarizerOptions
 import io.github.harshaggarwal18.nomi.core.Summary
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -26,7 +27,7 @@ fun interface SummaryMaker {
 }
 
 /** What the phone can do, shown in settings. */
-enum class AiStatus { CHECKING, READY, DOWNLOADING, NOT_ON_THIS_PHONE }
+enum class AiStatus { CHECKING, GEMINI, READY, DOWNLOADING, NOT_ON_THIS_PHONE }
 
 /**
  * Summaries of long thoughts, written on the phone.
@@ -43,6 +44,8 @@ class Summaries(
     private val scope: CoroutineScope,
     /** Tests pass their own; the app uses the phone's AI. */
     private val ai: SummaryMaker = OnDeviceAi(context),
+    /** Gemini with the person's own key, when one is set. Never used for private thoughts. */
+    private val cloud: () -> SummaryMaker? = { null },
 ) {
     private val oneAtATime = Mutex()
 
@@ -52,7 +55,20 @@ class Summaries(
         scope.launch {
             runCatching {
                 oneAtATime.withLock {
-                    val fromAi = withTimeoutOrNull(20_000) { runCatching { ai.summarize(text) }.getOrNull() }
+                    val private = repo.get(id)?.isPrivate == true
+                    val gemini = if (private) null else cloud()
+                    var fromAi: String? = null
+                    if (gemini != null) {
+                        try {
+                            fromAi = withTimeoutOrNull(25_000) { gemini.summarize(text) }
+                        } catch (e: java.io.IOException) {
+                            // No internet or the free limit for now: leave it unsummarized and try again later.
+                            Log.w("Nomi", "Gemini summary not made yet", e)
+                            synchronized(tried) { tried.remove(id to text) }
+                            return@withLock
+                        }
+                    }
+                    if (fromAi == null) fromAi = withTimeoutOrNull(20_000) { runCatching { ai.summarize(text) }.getOrNull() }
                     repo.setSummary(id, text.trim(), Summary.pick(text, fromAi))
                 }
             }.onFailure { Log.w("Nomi", "Summary failed", it) }
@@ -69,7 +85,7 @@ class Summaries(
         scope.launch {
             repo.live.collect { list ->
                 if (!settings.current.summaries) return@collect
-                list.filter { it.summary == null && Summary.worthIt(it.text) && synchronized(tried) { tried.add(it.id to it.text) } }
+                list.filter { it.summary == null && !it.waitingForWords && Summary.worthIt(it.text) && synchronized(tried) { tried.add(it.id to it.text) } }
                     .forEach { request(it.id, it.text) }
             }
         }
@@ -82,7 +98,17 @@ class Summaries(
         return Summary.pick(text, fromAi)
     }
 
-    suspend fun status(): AiStatus = (ai as? OnDeviceAi)?.status() ?: AiStatus.READY
+    suspend fun status(): AiStatus = if (cloud() != null) AiStatus.GEMINI else (ai as? OnDeviceAi)?.status() ?: AiStatus.READY
+
+    /** Tries again every long thought without a summary (after a key is added, or back online). */
+    fun retryAll() {
+        synchronized(tried) { tried.clear() }
+        scope.launch {
+            if (!settings.current.summaries) return@launch
+            repo.live.first().filter { it.summary == null && !it.waitingForWords && Summary.worthIt(it.text) && synchronized(tried) { tried.add(it.id to it.text) } }
+                .forEach { request(it.id, it.text) }
+        }
+    }
 }
 
 /** Google's on-device summarizer. Every call fails quietly to null on phones without it. */

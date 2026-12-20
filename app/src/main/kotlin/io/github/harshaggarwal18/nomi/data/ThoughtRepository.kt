@@ -20,7 +20,15 @@ class ThoughtRepository(
 
     suspend fun get(id: Long): Thought? = dao.get(id)?.toThought()
 
-    suspend fun add(text: String, kind: Kind, flavour: Flavour?, remindAt: LocalDateTime?, isPrivate: Boolean = false): Long {
+    suspend fun add(
+        text: String,
+        kind: Kind,
+        flavour: Flavour?,
+        remindAt: LocalDateTime?,
+        isPrivate: Boolean = false,
+        recording: String? = null,
+        waitingForWords: Boolean = false,
+    ): Long {
         val now = clock()
         val id = dao.insert(
             ThoughtEntity(
@@ -33,6 +41,8 @@ class ThoughtRepository(
                 doneAt = null,
                 deletedAt = null,
                 isPrivate = isPrivate,
+                recording = recording,
+                waitingForWords = waitingForWords,
             )
         )
         remindAt?.let { reminders.schedule(id, it.toMillis()) }
@@ -46,6 +56,8 @@ class ThoughtRepository(
                 text = text.trim(),
                 // New words need a new summary; the old one may no longer be true.
                 summary = if (row.text == text.trim()) row.summary else null,
+                // Typing your own words over a voice note means they win over Gemini's.
+                waitingForWords = row.waitingForWords && row.text == text.trim(),
                 kind = kind.name,
                 flavour = flavour?.name,
                 remindAt = remindAt?.toMillis(),
@@ -88,6 +100,34 @@ class ThoughtRepository(
     }
 
     /** Removes a thought that was saved by mistake, such as an undone voice capture. Not kept in Recently deleted. */
+    /**
+     * A voice note's words have arrived: they replace the "Voice note" placeholder (unless you've
+     * already typed your own), with the summary and, if none is set yet, the time that was said.
+     */
+    suspend fun setHeard(id: Long, words: String, summary: String?, flavour: Flavour?, remindAt: LocalDateTime?) {
+        val row = dao.get(id) ?: return
+        val now = clock()
+        val keepTyped = !row.waitingForWords
+        val newRemind = row.remindAt ?: remindAt?.toMillis()
+        dao.update(
+            row.copy(
+                text = if (keepTyped || words.isBlank()) row.text else words.trim(),
+                summary = if (keepTyped) row.summary else summary,
+                flavour = row.flavour ?: flavour?.name,
+                remindAt = newRemind,
+                waitingForWords = false,
+                updatedAt = now,
+            )
+        )
+        if (row.remindAt == null && newRemind != null && row.doneAt == null && row.deletedAt == null) reminders.schedule(id, newRemind)
+    }
+
+    /** Voice notes still waiting for words. */
+    suspend fun waitingForWords(): List<Thought> = dao.all().filter { it.waitingForWords && it.deletedAt == null }.map { it.toThought() }
+
+    /** Every recording file name still in use (including in Recently deleted). */
+    suspend fun recordingsInUse(): Set<String> = dao.all().mapNotNull { it.recording }.toSet()
+
     suspend fun discard(id: Long) {
         reminders.cancel(id)
         dao.deleteForever(id)

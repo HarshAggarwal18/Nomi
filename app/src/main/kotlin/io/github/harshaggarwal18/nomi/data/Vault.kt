@@ -48,6 +48,37 @@ class Vault(private val context: Context) {
         File(dir, "database.key").delete()
     }
 
+    // ---------- files, like voice recordings ----------
+
+    /** A software AES key for files (fast for big files), itself wrapped by the Keystore key. */
+    private fun fileKey(): ByteArray = readSecret("files.key") ?: ByteArray(32).also {
+        SecureRandom().nextBytes(it)
+        writeSecret("files.key", it)
+    }
+
+    /** [plain] encrypted with AES-256-GCM: 12-byte IV, then the sealed bytes. */
+    fun sealBytes(plain: ByteArray): ByteArray {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(fileKey(), "AES"), GCMParameterSpec(128, iv))
+        return iv + c.doFinal(plain)
+    }
+
+    fun openBytes(sealed: ByteArray): ByteArray {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(fileKey(), "AES"), GCMParameterSpec(128, sealed, 0, 12))
+        return c.doFinal(sealed, 12, sealed.size - 12)
+    }
+
+    // ---------- the Gemini key ----------
+
+    /** The person's own Gemini API key, kept sealed. Null if none is set. */
+    var geminiKey: String?
+        get() = File(dir, "gemini.key").takeIf { it.exists() }?.let { f -> runCatching { readSecret("gemini.key")?.toString(Charsets.UTF_8) }.getOrNull() }
+        set(value) {
+            if (value.isNullOrBlank()) File(dir, "gemini.key").delete() else writeSecret("gemini.key", value.trim().toByteArray(Charsets.UTF_8))
+        }
+
     // ---------- small strings, like the unsent draft ----------
 
     fun seal(text: String): String {

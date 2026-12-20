@@ -103,6 +103,15 @@ fun VoicePanel(
                     savedId = id
                 }
             }
+            is VoiceState.Recorded -> {
+                voice.clear()
+                val id = graph.voiceNotes.save(s.file, s.durationMs, isPrivate = false)
+                graph.events.emit(NomiEvent.Saved(id, null, "Voice note"))
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                Sounds.play(Sfx.NOM)
+                savedId = id
+                graph.voiceNotes.sendNow(graph.scope)
+            }
             is VoiceState.Failed -> {
                 problem = s.reason
                 voice.clear()
@@ -111,15 +120,17 @@ fun VoicePanel(
         }
     }
 
-    // Close on its own after a moment, unless you touch the sheet.
-    LaunchedEffect(savedId, touched) {
+    val saved: Thought? = savedId?.let { id -> env.thoughts.firstOrNull { it.id == id } }
+    val waiting = saved?.waitingForWords == true && !saved.isPrivate && graph.voiceNotes.hasKey
+
+    // Close on its own after a moment, unless you touch the sheet. A voice note stays a little
+    // longer, so you can see Gemini's words arrive.
+    LaunchedEffect(savedId, touched, waiting) {
         if (savedId != null && !touched) {
-            delay(2_600)
+            delay(if (waiting) 12_000 else 2_600)
             onDone()
         }
     }
-
-    val saved: Thought? = savedId?.let { id -> env.thoughts.firstOrNull { it.id == id } }
 
     Column(
         Modifier
@@ -187,6 +198,23 @@ private fun Listening(voice: Voice, onStop: () -> Unit, onCancel: () -> Unit) {
         )
         NomiPicture(if (ready) NomiArt.faceListening else NomiArt.faceThinking, 96.dp, Modifier.scale(if (ready) pulse else 1f))
     }
+    if (voice.recordingMode) {
+        val s = voice.elapsedMs / 1000
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (ready) "Recording  %d:%02d".format(s / 60, s % 60) else "Getting ready…", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "English, Hindi or Hinglish. Let go of Nomi when you're done",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Nomi.Muted,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pill("Cancel", Nomi.Mist, Nomi.Cocoa, onClick = onCancel)
+            Pill("Done", Nomi.Star, Nomi.Cocoa, onClick = onStop)
+        }
+        return
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (ready) "Listening…" else "Getting ready…", style = MaterialTheme.typography.headlineSmall)
         Text(
@@ -244,7 +272,7 @@ private fun Result(env: PanelEnv, t: Thought, onUndo: () -> Unit, onEdit: () -> 
             }
         }
     }
-    Text("Nom! Saved as a task.", style = MaterialTheme.typography.labelLarge, color = Nomi.Success)
+    Text(if (t.recording != null) "Nom! Voice note saved." else "Nom! Saved as a task.", style = MaterialTheme.typography.labelLarge, color = Nomi.Success)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill("Undo", Nomi.Mist, Nomi.Overdue, onClick = onUndo)
         Pill("Edit", Nomi.Mist, Nomi.Cocoa, onClick = onEdit)

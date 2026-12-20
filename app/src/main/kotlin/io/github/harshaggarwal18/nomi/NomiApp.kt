@@ -45,6 +45,8 @@ class NomiApp : Application() {
         graph.backup.keepUpToDate(graph.scope)
         graph.google.keepUpToDate(graph.scope)
         graph.summaries.watch()
+        graph.voiceNotes.processSoon()
+        graph.scope.launch(Dispatchers.IO) { runCatching { graph.voiceNotes.cleanUp() } }
         graph.scope.launch(Dispatchers.IO) { graph.clearFinished() }
     }
 }
@@ -63,7 +65,10 @@ class AppGraph(context: Context) {
     val google = GoogleBackup(context, db, settings, backup)
     val drafts = DraftStore(context, vault).also { it.save(it.current, it.isPrivate) } // re-saves an old plain draft encrypted
     val events = AppEvents()
-    val summaries = Summaries(context, repo, settings, scope)
+    val voiceNotes = io.github.harshaggarwal18.nomi.data.VoiceNotes(context, repo, vault)
+    val summaries = Summaries(context, repo, settings, scope, cloud = {
+        voiceNotes.gemini()?.let { g -> io.github.harshaggarwal18.nomi.data.SummaryMaker { text -> kotlinx.coroutines.withContext(Dispatchers.IO) { g.summarize(text) } } }
+    })
 
     /** Finished tasks that are old enough go to Recently deleted, as set in settings. */
     suspend fun clearFinished(): List<Long> = runCatching {

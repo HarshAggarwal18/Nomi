@@ -52,7 +52,7 @@ object Summary {
 
         // Days, months and "today"/"tomorrow": the AI must not move a date.
         val sumWords = summary.lowercase().split(NOT_WORD).filter { it.isNotEmpty() }
-        if (sumWords.any { it in WHEN_WORDS && it !in words }) return false
+        if (sumWords.any { it in WHEN_WORDS && it !in words && SAME_WHEN[it].orEmpty().none { same -> same in words } }) return false
 
         // Names and places: a capitalised word mid-sentence must be one you said.
         val names = Regex("""(?<![.!?\n]\s)(?<!^)(?<!\n)\b\p{Lu}[\p{L}'’]+""").findAll(summary.trim()).map { it.value.lowercase() }
@@ -90,12 +90,36 @@ object Summary {
         "you know", "i mean", "so basically", "basically", "like,", "okay so", "ok so", "so yeah", "yeah so",
     )
 
-    private val NEGATIONS = setOf("not", "no", "never", "don't", "dont", "doesn't", "didn't", "won't", "can't", "cannot", "nothing", "nobody", "without")
+    private val NEGATIONS = setOf(
+        "not", "no", "never", "don't", "dont", "doesn't", "didn't", "won't", "can't", "cannot", "nothing", "nobody", "without",
+        // Hinglish
+        "nahi", "nahin", "nai", "mat", "kabhi", "bina",
+    )
+
+    /**
+     * Hinglish and English words for the same time, so a summary may say "tomorrow" for "kal"
+     * (or keep "kal") without being thrown away. A summary still may not invent a day.
+     */
+    private val SAME_WHEN: Map<String, Set<String>> = mapOf(
+        "today" to setOf("aaj", "aj"), "aaj" to setOf("today"), "aj" to setOf("today"),
+        "tomorrow" to setOf("kal"), "yesterday" to setOf("kal"), "kal" to setOf("tomorrow", "yesterday"),
+        "parso" to setOf(), "tonight" to setOf("raat"),
+        "morning" to setOf("subah", "savere"), "subah" to setOf("morning"),
+        "evening" to setOf("shaam", "sham"), "shaam" to setOf("evening"), "sham" to setOf("evening"),
+        "night" to setOf("raat"), "raat" to setOf("night", "tonight"),
+        "afternoon" to setOf("dopahar", "dopehar"), "dopahar" to setOf("afternoon"),
+        "am" to setOf("baje", "subah"), "pm" to setOf("baje", "shaam", "sham", "raat", "dopahar"),
+        "baje" to setOf("am", "pm"),
+        "monday" to setOf("somvar"), "tuesday" to setOf("mangalvar"), "wednesday" to setOf("budhvar"),
+        "thursday" to setOf("guruvar"), "friday" to setOf("shukravar"), "saturday" to setOf("shanivar"), "sunday" to setOf("ravivar", "itvaar"),
+    )
 
     private val WHEN_WORDS = setOf(
         "today", "tonight", "tomorrow", "yesterday", "morning", "evening", "afternoon", "weekend", "week", "month", "year",
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
         "am", "pm", "noon", "midnight",
+        "aaj", "aj", "kal", "parso", "subah", "shaam", "sham", "raat", "dopahar", "baje",
+        "somvar", "mangalvar", "budhvar", "guruvar", "shukravar", "shanivar", "ravivar",
     )
 }

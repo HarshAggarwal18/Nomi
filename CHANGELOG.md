@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.0 (2026-12-20)
+
+Voice notes that turn into words and summaries, in English, Hindi or Hinglish.
+
+**Voice notes**
+- **Hold Nomi to record a voice note.** It shows a timer; let go (or tap Done) and the task is saved straight away as "Voice note · 0:23", with the recording kept encrypted on the phone. Up to 5 minutes.
+- **Gemini writes it down.** With your own free Gemini key, Nomi sends the recording to Gemini, which returns your exact words (Hindi in Roman letters, as you'd type Hinglish), a short summary, and the time if you said one ("kal 5 baje", "tomorrow at 6"). They replace the placeholder, usually within a few seconds. No internet? It waits and tries again by itself.
+- **Play the recording:** tap the voice note, then More.
+- The row says what's happening: "Gemini is writing it down…", "Waiting for internet…", or "Add a Gemini key in Settings…".
+- Private voice notes keep only the recording and are never sent. Typing your own words over a waiting voice note keeps yours.
+- Prefer the old live text? Settings › Voice notes and Gemini › turn off *Hold Nomi to record a voice note*.
+
+**Summaries**
+- **With a Gemini key, long typed thoughts get Gemini summaries too** (about 16 words or 100 characters and up). Private thoughts never go to Gemini.
+- The safety check now understands Hinglish: "nahi"/"mat" count as "not", and "kal", "aaj", "subah", "shaam", "baje" match "tomorrow", "today", "morning", "evening", "AM/PM".
+- A later attempt never erases a summary that was already made.
+
+**Settings**
+- New *Voice notes and Gemini* card: paste your key (it's checked with Google before it's saved, and kept encrypted), see whether it's working, or remove it.
+- Fixed outdated text that said private thoughts aren't encrypted and that Nomi keeps no recordings.
+
 ## 0.8.0 (2026-12-19)
 
 Everything locked, a softer Nomi, and repeating money that starts with a lump sum.

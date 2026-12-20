@@ -183,7 +183,8 @@ fun Home(access: Access, actions: AccessActions) {
             // One line each. The full story lives on the screens themselves.
             Gesture("Tap ${NomiArt.name}", if (settings.tapAction == TapAction.LIST) "Your list" else "Start typing")
             Gesture("Shake ${NomiArt.name}", "Quick note")
-            Gesture("Hold ${NomiArt.name}, talk, let go", "Saved as a task; pauses are fine")
+            Gesture("Hold ${NomiArt.name}, talk, let go", "Voice note saved; Gemini writes it down (Hinglish too)")
+            Gesture("Tap a voice note, then More", "Play its recording")
             Gesture("Long thought", "Gets a short summary; your words stay under it")
             Gesture("Done group \u203A Clear", "Finished tasks go to Recently deleted")
             Gesture("Push ${NomiArt.name} into the edge", "It peeks; tap to bring it back")
@@ -273,6 +274,7 @@ fun Home(access: Access, actions: AccessActions) {
                 title = "Summarize long thoughts",
                 body = when (ai) {
                     io.github.harshaggarwal18.nomi.data.AiStatus.CHECKING -> "Checking this phone\u2026"
+                    io.github.harshaggarwal18.nomi.data.AiStatus.GEMINI -> "Written by Gemini with your key, for thoughts of about 16 words or 100 characters and more. Private thoughts are never sent. Checked against your words, which always stay under it."
                     io.github.harshaggarwal18.nomi.data.AiStatus.READY -> "Written by this phone's own AI; nothing leaves the phone. Checked against your words, which always stay under it."
                     io.github.harshaggarwal18.nomi.data.AiStatus.DOWNLOADING -> "This phone's AI is getting ready. Until then, Nomi only tidies filler like \u201Cumm\u201D. Your words always stay."
                     io.github.harshaggarwal18.nomi.data.AiStatus.NOT_ON_THIS_PHONE -> "This phone has no on-device AI, so Nomi only tidies filler like \u201Cumm\u201D and repeats. Your words always stay."
@@ -282,14 +284,21 @@ fun Home(access: Access, actions: AccessActions) {
             )
         }
 
+        SectionLabel("Voice notes and Gemini")
+        Card { GeminiBlock(settings.holdToRecord) }
+
         SectionLabel("Private thoughts and talking")
         Card {
             Text(
-                "Tap the lock beside the typing box to keep a thought private. It shows as a locked row, and its reminders say only \u201ca private reminder\u201d, until you unlock with your fingerprint, face or screen lock. It hides the words from anyone looking at your phone; it does not encrypt them.",
+                "Tap the lock beside the typing box to keep a thought private. It shows as a locked row, and its reminders say only \u201ca private reminder\u201d, until you unlock with your fingerprint, face or screen lock. Like everything in Nomi, it is stored encrypted on the phone.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                "Hold Nomi and talk, then let go: your words are saved as a task. Your phone's speech service turns them into text. On some phones that happens on the phone; on others the audio goes to Google. Nomi keeps no recordings.",
+                if (settings.holdToRecord) {
+                    "Hold Nomi and talk, then let go: a voice note is saved as a task straight away, its recording encrypted on the phone. Gemini then writes down your words and a short summary."
+                } else {
+                    "Hold Nomi and talk, then let go: your words are saved as a task. Your phone's speech service turns them into text as you speak. On some phones that happens on the phone; on others the audio goes to Google. No recording is kept."
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
             AccessRow(
@@ -606,4 +615,78 @@ private fun Gesture(gesture: String, what: String) {
         Text(gesture, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
         Text(what, style = MaterialTheme.typography.bodyMedium, color = Nomi.Muted, modifier = Modifier.weight(1f))
     }
+}
+
+
+/** Hold-to-record and the person's own Gemini key. */
+@Composable
+private fun GeminiBlock(holdToRecord: Boolean) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val scope = rememberCoroutineScope()
+    val state by graph.voiceNotes.state.collectAsState()
+    var key by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+
+    ToggleRow(
+        title = "Hold Nomi to record a voice note",
+        body = if (holdToRecord) {
+            "Saved at once with its recording. Gemini writes down your words (English, Hindi or Hinglish), a short summary, and any time you said."
+        } else {
+            "Off: your words appear live as you talk, with the phone's own speech-to-text, and no recording is kept."
+        },
+        checked = holdToRecord,
+        onChange = { on -> graph.settings.update { it.copy(holdToRecord = on) } },
+    )
+    if (state == io.github.harshaggarwal18.nomi.data.GeminiState.NO_KEY) {
+        Text(
+            "Gemini needs your own free key. Make one at aistudio.google.com (Get API key \u203A Create API key) and paste it here. Never share it with anyone.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        LinkRow("Open aistudio.google.com", onClick = {
+            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/apikey"))) }
+        })
+        androidx.compose.material3.OutlinedTextField(
+            value = key,
+            onValueChange = { key = it; problem = null },
+            label = { Text("Gemini API key") },
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+            isError = problem != null,
+            supportingText = problem?.let { p -> { Text(p) } },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        LinkRow(if (busy) "Checking with Google\u2026" else "Check and save key", enabled = !busy && key.isNotBlank(), onClick = {
+            busy = true
+            scope.launch {
+                val said = graph.voiceNotes.setKey(key)
+                busy = false
+                if (said == null) {
+                    key = ""
+                    graph.summaries.retryAll()
+                    android.widget.Toast.makeText(context, "Gemini key works. Voice notes and summaries are on.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    problem = said
+                }
+            }
+        })
+    } else {
+        Text(
+            when (state) {
+                io.github.harshaggarwal18.nomi.data.GeminiState.BAD_KEY -> "Google refused your Gemini key. Remove it and add a new one."
+                io.github.harshaggarwal18.nomi.data.GeminiState.LIMIT -> "Gemini's free limit is used up for now. Waiting notes are sent later by themselves."
+                io.github.harshaggarwal18.nomi.data.GeminiState.OFFLINE -> "Gemini key saved. Waiting for internet to send voice notes."
+                else -> "Gemini key saved and working. It's kept encrypted on this phone."
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+        LinkRow("Remove Gemini key", onClick = { graph.voiceNotes.removeKey() }, trailing = "Remove")
+    }
+    Text(
+        "Voice notes and long thoughts are sent to Google's Gemini to be written down and summarized. On the free tier Google may use them to improve its products. Private thoughts are never sent. Your recording and every word are always kept.",
+        style = MaterialTheme.typography.bodySmall,
+        color = Nomi.Muted,
+    )
 }

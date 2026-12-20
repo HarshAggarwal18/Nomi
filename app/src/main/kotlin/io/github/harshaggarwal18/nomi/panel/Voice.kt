@@ -19,6 +19,8 @@ sealed interface VoiceState {
     data object Listening : VoiceState
     /** Final words, ready to use. */
     data class Heard(val text: String) : VoiceState
+    /** A voice note was recorded into [file] (plain, in the cache; the caller encrypts it). */
+    data class Recorded(val file: java.io.File, val durationMs: Long) : VoiceState
     data class Failed(val reason: String) : VoiceState
 }
 
@@ -45,6 +47,15 @@ class Voice(private val context: Context) {
     /** Loudness from 0 to 1, for the listening animation. */
     var level by mutableFloatStateOf(0f)
         private set
+    /** True while recording a voice note instead of turning speech into text. */
+    var recordingMode by mutableStateOf(false)
+        private set
+    /** How long the voice note has been recording. */
+    var elapsedMs by androidx.compose.runtime.mutableLongStateOf(0L)
+        private set
+    private var recorder: android.media.MediaRecorder? = null
+    private var recordFile: java.io.File? = null
+    private var recordStart = 0L
 
     private var recognizer: SpeechRecognizer? = null
     private var triedOnDevice = false
@@ -65,6 +76,7 @@ class Voice(private val context: Context) {
      */
     fun start(keepGoing: Boolean = true) {
         release()
+        recordingMode = false
         settled = ""
         live = ""
         level = 0f
@@ -74,6 +86,78 @@ class Voice(private val context: Context) {
         busyRetries = 0
         state = VoiceState.Starting
         begin()
+    }
+
+    /**
+     * Records a voice note (AAC, mono, small) until [stop] or [letGo]. Nothing is turned into text
+     * here: Gemini does that later from the recording.
+     */
+    fun startRecording() {
+        cancel()
+        recordingMode = true
+        settled = ""
+        live = ""
+        level = 0f
+        elapsedMs = 0L
+        state = VoiceState.Starting
+        val file = java.io.File(context.cacheDir, "voice-${System.currentTimeMillis()}.aac")
+        recordFile = file
+        try {
+            @Suppress("DEPRECATION")
+            val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) android.media.MediaRecorder(context) else android.media.MediaRecorder()
+            r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.AAC_ADTS)
+            r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+            r.setAudioChannels(1)
+            r.setAudioSamplingRate(16_000)
+            r.setAudioEncodingBitRate(32_000)
+            r.setMaxDuration(MAX_RECORDING_MS)
+            r.setOnInfoListener { _, what, _ ->
+                if (what == android.media.MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) handler.post { stop() }
+            }
+            r.setOutputFile(file.path)
+            r.prepare()
+            r.start()
+            recorder = r
+            recordStart = android.os.SystemClock.elapsedRealtime()
+            state = VoiceState.Listening
+            tick()
+        } catch (e: Exception) {
+            android.util.Log.w("Nomi", "Couldn't record", e)
+            releaseRecorder()
+            file.delete()
+            state = VoiceState.Failed("Couldn't use the microphone. Is another app using it?")
+        }
+    }
+
+    private fun tick() {
+        val r = recorder ?: return
+        elapsedMs = android.os.SystemClock.elapsedRealtime() - recordStart
+        val amp = runCatching { r.maxAmplitude }.getOrDefault(0)
+        level = kotlin.math.sqrt((amp / 32767f).coerceIn(0f, 1f))
+        handler.postDelayed(::tick, 80)
+    }
+
+    private fun finishRecording() {
+        handler.removeCallbacksAndMessages(null)
+        val r = recorder ?: return
+        val file = recordFile
+        val took = android.os.SystemClock.elapsedRealtime() - recordStart
+        val ok = runCatching { r.stop() }.isSuccess // fails if almost nothing was recorded
+        releaseRecorder()
+        level = 0f
+        state = if (ok && file != null && took >= MIN_RECORDING_MS && file.length() > 0) {
+            VoiceState.Recorded(file, took)
+        } else {
+            file?.delete()
+            VoiceState.Failed("That was too short. Hold Nomi a little longer while you talk.")
+        }
+        recordFile = null
+    }
+
+    private fun releaseRecorder() {
+        runCatching { recorder?.release() }
+        recorder = null
     }
 
     private fun begin() {
@@ -126,6 +210,10 @@ class Voice(private val context: Context) {
 
     /** Stop listening and turn what was said into text. */
     fun stop() {
+        if (recorder != null) {
+            finishRecording()
+            return
+        }
         stopping = true
         if (state == VoiceState.Listening || state == VoiceState.Starting) {
             val r = recognizer
@@ -147,6 +235,12 @@ class Voice(private val context: Context) {
 
     fun cancel() {
         handler.removeCallbacksAndMessages(null)
+        if (recorder != null) {
+            runCatching { recorder?.stop() }
+            releaseRecorder()
+            recordFile?.delete()
+            recordFile = null
+        }
         recognizer?.cancel()
         release()
         state = VoiceState.Idle
@@ -162,7 +256,7 @@ class Voice(private val context: Context) {
 
     /** Back to idle after the words have been used. */
     fun clear() {
-        if (state is VoiceState.Heard || state is VoiceState.Failed) state = VoiceState.Idle
+        if (state is VoiceState.Heard || state is VoiceState.Failed || state is VoiceState.Recorded) state = VoiceState.Idle
         settled = ""
         live = ""
         level = 0f
@@ -245,6 +339,8 @@ class Voice(private val context: Context) {
     }
 
     private companion object {
+        const val MAX_RECORDING_MS = 5 * 60_000
+        const val MIN_RECORDING_MS = 600L
         /** About ten seconds of saying nothing. */
         const val MAX_EMPTY_ROUNDS = 2
 

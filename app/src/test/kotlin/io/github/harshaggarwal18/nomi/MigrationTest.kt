@@ -172,6 +172,44 @@ class MigrationTest {
         assertEquals("old thoughts start without a summary", null, rows.single().summary)
     }
 
+@Test
+    fun version5DatabaseOpensWithVoiceNotesAdded() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val file = context.getDatabasePath(TEST_DB)
+        file.parentFile?.mkdirs()
+        file.delete()
+
+        val schema = JSONObject(File("schemas/io.github.harshaggarwal18.nomi.data.NomiDatabase/5.json").readText())
+            .getJSONObject("database")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            val entities = schema.getJSONArray("entities")
+            for (e in 0 until entities.length()) {
+                val entity = entities.getJSONObject(e)
+                val table = entity.getString("tableName")
+                db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                val indices = entity.optJSONArray("indices") ?: continue
+                for (i in 0 until indices.length()) {
+                    db.execSQL(indices.getJSONObject(i).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+            db.execSQL(
+                "INSERT INTO thoughts (id, text, kind, flavour, remindAt, createdAt, updatedAt, doneAt, deletedAt, isPrivate) " +
+                    "VALUES (3, 'Call Riya', 'TASK', NULL, NULL, 1000, 1000, NULL, NULL, 0)"
+            )
+            db.version = 5
+        }
+
+        val room = NomiDatabase.create(context, TEST_DB)
+        val rows = room.thoughts().all()
+        room.close()
+
+        assertEquals(listOf("Call Riya"), rows.map { it.text })
+        assertEquals("old thoughts have no recording", null, rows.single().recording)
+        assertEquals(false, rows.single().waitingForWords)
+    }
+
     private companion object {
         /**
          * Not "nomi.db": the app opens that one itself when the test starts (it clears out old

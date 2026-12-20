@@ -42,6 +42,10 @@ data class ThoughtEntity(
     @ColumnInfo(defaultValue = "0") val isPrivate: Boolean = false,
     /** Added in version 5: a short summary of a long thought, made on the phone. */
     val summary: String? = null,
+    /** Added in version 6: the encrypted voice recording's file name. */
+    val recording: String? = null,
+    /** Added in version 6: a voice note not yet turned into words. */
+    @ColumnInfo(defaultValue = "0") val waitingForWords: Boolean = false,
 )
 
 @Dao
@@ -81,7 +85,8 @@ interface ThoughtDao {
     suspend fun setDeletedAll(ids: List<Long>, deletedAt: Long?, now: Long)
 
     /** Only if the words are still the ones that were summarized. */
-    @Query("UPDATE thoughts SET summary = :summary WHERE id = :id AND text = :text")
+    // A later attempt that found nothing better never erases a summary already made for the same words.
+    @Query("UPDATE thoughts SET summary = COALESCE(:summary, summary) WHERE id = :id AND text = :text")
     suspend fun setSummary(id: Long, text: String, summary: String?)
 
     /** Open tasks with a reminder still ahead: rescheduled after a reboot. */
@@ -175,13 +180,14 @@ interface MoneyDao {
 
 @Database(
     entities = [ThoughtEntity::class, MoneyEntity::class, MoneyRepeatEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6),
     ],
 )
 abstract class NomiDatabase : RoomDatabase() {
@@ -286,6 +292,8 @@ fun ThoughtEntity.toThought(): Thought = Thought(
     deletedAt = deletedAt?.toLocal(),
     isPrivate = isPrivate,
     summary = summary,
+    recording = recording,
+    waitingForWords = waitingForWords,
 )
 
 fun MoneyEntity.toEntry(): MoneyEntry = MoneyEntry(
