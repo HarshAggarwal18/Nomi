@@ -32,6 +32,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -100,6 +102,8 @@ class PanelTest {
 
     @Before
     fun setUp(): Unit = runBlocking {
+        // Never the real internet: link previews come from a pretend web.
+        graph.previews.fetcher = fakeWeb
         graph.drafts.clear()
         withContext(Dispatchers.IO) { graph.db.clearAllTables() }
         if (!graph.vault.hasBackupKey) graph.vault.setBackupPassword("test backup password")
@@ -649,14 +653,132 @@ class PanelTest {
         assertTrue("kept in Recently deleted", graph.repo.deleted.first().any { it.text.startsWith("Buy milk") })
     }
 
-    /** Double-tap a task: straight into editing it, with its words in the box. */
+    /** Double-tap a task: the full Edit screen, where a title and details are saved together. */
     @Test
-    fun doubleTapEdits() {
+    fun doubleTapEdits(): Unit = runBlocking {
         panel(null, PanelScreen.List())
         compose.onNodeWithText("Buy milk, bread and printer paper").performTouchInput { doubleClick() }
         compose.waitForIdle()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Editing", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Add to it by voice").assertExists()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Title (what Simple view shows)").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Title").performTextReplacement("Buy milk and bread")
+        compose.onNodeWithContentDescription("Details").performTextReplacement("Amul toned milk, 2 packets. Brown bread from the bakery near gate 2.")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { runBlocking { graph.repo.live.first() }.any { it.text == "Buy milk and bread" } }
+        val t = graph.repo.live.first().single { it.text == "Buy milk and bread" }
+        assertEquals("Amul toned milk, 2 packets. Brown bread from the bakery near gate 2.", t.details)
+        assertEquals(Flavour.SHOPPING, t.flavour)
+        // Back in the list: one line, with a small mark that there's more.
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Has details").fetchSemanticsNodes().isNotEmpty() }
+        // Cancel leaves everything as it was.
+        compose.onNodeWithText("Buy milk and bread").performTouchInput { doubleClick() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Title").performTextReplacement("Something else")
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        assertEquals("Buy milk and bread", graph.repo.get(t.id)?.text)
+    }
+
+    /** The Edit screen in full: title, details, kind, reminder, links with their previews, private. */
+    @Test
+    fun editScreen(): Unit = runBlocking {
+        val id = graph.repo.live.first().single { it.text.startsWith("Submit DBMS") }.id
+        graph.repo.edit(
+            id, "Submit DBMS assignment 3", Kind.TASK, Flavour.STUDY, now.plusHours(5), false,
+            details = "ER diagram for the library system. Normalise Book, Member and Issue tables up to 3NF.\nBrief: https://moodle.example.ac.in/assign3.pdf",
+        )
+        graph.previews.fetchNow("https://moodle.example.ac.in/assign3.pdf")
+        panel("42_edit_full", PanelScreen.Edit(id))
+        compose.onNodeWithText("assign3.pdf").assertExists()
+    }
+
+    /** Links show their page's picture and title; the address itself leaves the words. */
+    @Test
+    fun linksShowAPreview(): Unit = runBlocking {
+        withContext(Dispatchers.IO) { graph.db.clearAllTables() }
+        graph.repo.add("Watch before exam youtu.be/Tk1Kq2abcd", Kind.TASK, Flavour.STUDY, now.plusHours(3))
+        graph.repo.add("Gift for Riya, under ₹2,000 – check the headphones Kabir suggested https://shop.example.com/headphones", Kind.TASK, Flavour.SHOPPING, now.plusDays(3))
+        graph.repo.add("https://forms.example.com/mess", Kind.TASK, null, null)
+        graph.repo.add("Evening run, 3 km", Kind.TASK, Flavour.EXERCISE, null)
+        val sec = graph.repo.add("Router admin https://192.168.1.1/setup", Kind.NOTE, null, null, isPrivate = true)
+        listOf("https://youtu.be/Tk1Kq2abcd", "https://shop.example.com/headphones", "https://forms.example.com/mess").forEach { graph.previews.fetchNow(it) }
+        panel("40_links_simple", PanelScreen.List())
+        compose.onNodeWithText("DBMS Normalisation one shot: 1NF, 2NF, 3NF").assertExists()
+        compose.onNodeWithText("Watch before exam").assertExists()
+        // A link with no words around it is named by its page.
+        compose.onAllNodesWithText("Hostel mess form").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        // A private thought never fetches: that would tell the website.
+        assertEquals(null, graph.db.previews().get("https://192.168.1.1/setup"))
+        assertTrue(fakeWeb.asked.none { it.contains("192.168") })
+        graph.settings.update { it.copy(listView = ListView.DETAILED) }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/41_links_detailed.png")
+        graph.repo.discard(sec)
+    }
+
+    /** Pasting a link shows its preview above the box; ✕ keeps just the link. */
+    @Test
+    fun pastedLinkShowsAPreview(): Unit = runBlocking {
+        graph.previews.fetchNow("https://youtu.be/Tk1Kq2abcd")
+        graph.drafts.save("Watch before exam youtu.be/Tk1Kq2abcd")
+        panel("43_paste_preview", PanelScreen.List(typing = true))
+        compose.onNodeWithText("DBMS Normalisation one shot: 1NF, 2NF, 3NF").assertExists()
+        compose.onNodeWithContentDescription("Remove the preview").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("DBMS Normalisation one shot: 1NF, 2NF, 3NF").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        compose.onNodeWithContentDescription("Save").performClick()
+        compose.waitUntil(5_000) { runBlocking { graph.repo.live.first() }.any { it.text.startsWith("Watch before exam") } }
+        assertTrue(graph.repo.live.first().single { it.text.startsWith("Watch before exam") }.hidePreviews)
+    }
+
+    /** Tapping a Simple row opens it in place: every word, the details and the actions. */
+    @Test
+    fun tapOpensDetailsInPlace(): Unit = runBlocking {
+        val id = graph.repo.live.first().single { it.text.startsWith("Submit DBMS") }.id
+        graph.repo.edit(id, "Submit DBMS assignment 3", Kind.TASK, Flavour.STUDY, now.plusHours(5), false, details = "Handwritten, scanned as one PDF. Ma'am wants Book, Member and Issue tables in 3NF.")
+        panel(null, PanelScreen.List())
+        compose.onAllNodesWithText("Handwritten", substring = true).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        compose.onNodeWithText("Submit DBMS assignment 3").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Handwritten", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().captureRoboImage("src/test/screenshots/44_tap_opens_details.png")
+    }
+
+    /** A link shared from another app lands in the quick note with its preview. */
+    @Test
+    fun sharedLinkShowsAPreview(): Unit = runBlocking {
+        graph.previews.fetchNow("https://youtu.be/Tk1Kq2abcd")
+        graph.drafts.save("DBMS Normalisation one shot\nhttps://youtu.be/Tk1Kq2abcd?si=abc")
+        panel(null, PanelScreen.Note(from = "YouTube"))
+        // The shared address carries YouTube's "?si=" tag, so its own preview is fetched right away.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("DBMS Normalisation one shot: 1NF, 2NF, 3NF").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/45_shared_link.png")
+    }
+
+    /** Opening a thought shows a Copy button on each link; it puts the link on the clipboard. */
+    @Test
+    fun copyALinkBackOut(): Unit = runBlocking {
+        graph.repo.add("Watch before exam youtu.be/Tk1Kq2abcd", Kind.TASK, Flavour.STUDY, null)
+        graph.previews.fetchNow("https://youtu.be/Tk1Kq2abcd")
+        panel(null, PanelScreen.List())
+        compose.onNodeWithText("Watch before exam").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Copy link").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Copy link").performClick()
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+        assertEquals("https://youtu.be/Tk1Kq2abcd", clip?.getItemAt(0)?.text?.toString())
+    }
+
+    /** Details and hidden previews survive a backup and restore. */
+    @Test
+    fun backupKeepsDetails(): Unit = runBlocking {
+        val id = graph.repo.live.first().single { it.text.startsWith("Buy milk") }.id
+        graph.repo.edit(id, "Buy milk", Kind.TASK, Flavour.SHOPPING, null, false, details = "2 packets, toned")
+        graph.repo.setHidePreviews(id, true)
+        val json = graph.backup.json(includePrivate = true)
+        withContext(Dispatchers.IO) { graph.db.clearAllTables() }
+        graph.backup.restore(json)
+        val back = graph.repo.live.first().single { it.text == "Buy milk" }
+        assertEquals("2 packets, toned", back.details)
+        assertTrue(back.hidePreviews)
     }
 
     /** Finished tasks clear away after the chosen time, into Recently deleted. */
@@ -716,6 +838,46 @@ class PanelTest {
         val none = io.github.harshaggarwal18.nomi.data.Summaries(app, graph.repo, graph.settings, graph.scope, ai = { null })
         assertEquals(null, none.make("Buy milk"))
     }
+
+    /** A pretend web for link previews, with real little pictures. */
+    private class FakeWeb : io.github.harshaggarwal18.nomi.core.Fetcher {
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+        private fun picture(bg: Int, draw: (android.graphics.Canvas, android.graphics.Paint) -> Unit): ByteArray {
+            val b = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(b)
+            c.drawColor(bg)
+            draw(c, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG))
+            return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
+
+        override fun get(url: String, maxBytes: Int): io.github.harshaggarwal18.nomi.core.Fetched? {
+            asked += url
+            fun page(html: String) = io.github.harshaggarwal18.nomi.core.Fetched(url, "text/html; charset=utf-8", html.toByteArray())
+            return when {
+                url.startsWith("https://www.youtube.com/oembed") ->
+                    io.github.harshaggarwal18.nomi.core.Fetched(url, "application/json", """{"title":"DBMS Normalisation one shot: 1NF, 2NF, 3NF"}""".toByteArray())
+                url.startsWith("https://i.ytimg.com/") -> io.github.harshaggarwal18.nomi.core.Fetched(url, "image/png", picture(0xFF1D2B2A.toInt()) { c, p ->
+                    p.color = 0xFFF4F6F2.toInt(); c.drawRect(14f, 14f, 200f, 130f, p)
+                    p.color = 0xFFD3302F.toInt(); p.textSize = 54f; p.isFakeBoldText = true; c.drawText("3NF", 60f, 110f, p)
+                    p.color = 0xFF3F6FB5.toInt(); c.drawCircle(262f, 190f, 70f, p)
+                    p.color = 0xFFE0B48C.toInt(); c.drawCircle(262f, 80f, 32f, p)
+                })
+                url == "https://shop.example.com/headphones" -> page("""<meta property="og:title" content="boAt Rockerz 450 Bluetooth Headphones"><meta property="og:image" content="/img/h.png"><meta property="og:site_name" content="shop.example.com">""")
+                url == "https://shop.example.com/img/h.png" -> io.github.harshaggarwal18.nomi.core.Fetched(url, "image/png", picture(0xFFFFFFFF.toInt()) { c, p ->
+                    p.color = 0xFF1C1C1F.toInt(); p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 16f
+                    c.drawArc(100f, 30f, 220f, 150f, 180f, 180f, false, p)
+                    p.style = android.graphics.Paint.Style.FILL
+                    c.drawRoundRect(84f, 90f, 120f, 160f, 14f, 14f, p); c.drawRoundRect(200f, 90f, 236f, 160f, 14f, 14f, p)
+                })
+                url == "https://forms.example.com/mess" -> page("<title>Hostel mess form</title>")
+                url == "https://moodle.example.ac.in/assign3.pdf" -> io.github.harshaggarwal18.nomi.core.Fetched(url, "application/pdf", ByteArray(10))
+                else -> null
+            }
+        }
+    }
+
+    private val fakeWeb = FakeWeb()
 
     /** A pretend Gemini that answers every request with [json] (as the model's text). */
     private class FakeGeminiHttp(private val json: String, private val code: Int = 200) : Http {

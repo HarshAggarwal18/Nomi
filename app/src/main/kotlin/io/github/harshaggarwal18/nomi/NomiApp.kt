@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class NomiApp : Application() {
@@ -48,6 +49,11 @@ class NomiApp : Application() {
         graph.voiceNotes.processSoon()
         graph.scope.launch(Dispatchers.IO) { runCatching { graph.voiceNotes.cleanUp() } }
         graph.scope.launch(Dispatchers.IO) { graph.clearFinished() }
+        // Link previews for thoughts as they change; ones no thought uses any more are removed.
+        graph.scope.launch { graph.repo.live.collect { graph.previews.want(it) } }
+        graph.scope.launch(Dispatchers.IO) {
+            runCatching { graph.previews.cleanUp(graph.repo.live.first() + graph.repo.deleted.first()) }
+        }
     }
 }
 
@@ -66,6 +72,7 @@ class AppGraph(context: Context) {
     val drafts = DraftStore(context, vault).also { it.save(it.current, it.isPrivate) } // re-saves an old plain draft encrypted
     val events = AppEvents()
     val voiceNotes = io.github.harshaggarwal18.nomi.data.VoiceNotes(context, repo, vault)
+    val previews = io.github.harshaggarwal18.nomi.data.LinkPreviews(context, db.previews(), vault, scope)
     val summaries = Summaries(context, repo, settings, scope, cloud = {
         voiceNotes.gemini()?.let { g -> io.github.harshaggarwal18.nomi.data.SummaryMaker { text -> kotlinx.coroutines.withContext(Dispatchers.IO) { g.summarize(text) } } }
     })

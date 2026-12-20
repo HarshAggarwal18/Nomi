@@ -148,7 +148,8 @@ fun ListPanel(
     // Tapping a row opens its actions under it; one row at a time.
     var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
     if (picking && expanded != null) expanded = null
-    val rowActions = RowActions(env, onOpen, onToggle, onDelete, selection, lift, expanded, { expanded = it }, onEdit, onClearDone)
+    val previews by androidx.compose.ui.platform.LocalContext.current.graph.previews.all.collectAsState()
+    val rowActions = RowActions(env, onOpen, onToggle, onDelete, selection, lift, expanded, { expanded = it }, onEdit, onClearDone, previews)
 
     Column(Modifier.fillMaxSize()) {
         SheetTop(dragHandle, grabBar = !withCloud) {
@@ -442,7 +443,11 @@ private class RowActions(
     private val setExpanded: (Long?) -> Unit,
     private val onEdit: (Long) -> Unit,
     val clearDone: (List<Long>) -> Unit,
+    val previews: Map<String, io.github.harshaggarwal18.nomi.data.LinkPreviewEntity> = emptyMap(),
 ) {
+    /** The thought with its links taken out of the words, when they show as previews below. */
+    fun shown(t: Thought): Thought = t.copy(text = shownText(t, previews))
+
     val picking: Boolean get() = selection?.selected != null
 
     fun isPicked(t: Thought) = selection?.selected?.contains(t.id) == true
@@ -567,7 +572,14 @@ private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowA
                         ) {
                             Box(Modifier.width(3.dp).heightIn(min = 24.dp).background(if (n.isPrivate) Nomi.Caramel else Nomi.Star))
                             Spacer(Modifier.width(12.dp))
-                            ThoughtWords(n, MaterialTheme.typography.bodyLarge, Modifier.weight(1f), full = a.isExpanded(n))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    ThoughtWords(a.shown(n), MaterialTheme.typography.bodyLarge, Modifier.weight(1f, fill = false), full = a.isExpanded(n), maxLines = if (a.isExpanded(n)) Int.MAX_VALUE else 2)
+                                    if (!n.details.isNullOrBlank() && !a.isExpanded(n)) DetailsMark()
+                                }
+                                if (a.isExpanded(n)) Details(n)
+                                RowLinks(n, big = false, copy = a.isExpanded(n))
+                            }
                             if (n.isPrivate) PrivateMark()
                             if (a.picking) RowTick(n, a)
                         }
@@ -589,41 +601,81 @@ private fun SimpleRow(t: Thought, a: RowActions) {
     val env = a.env
     val late = t.isOverdue(env.now)
     val soon = t.remindAt?.toLocalDate() == env.now.toLocalDate()
+    val open = a.isExpanded(t)
     HandRow(env.hand, tick = { RowTick(t, a) }) {
-        NomiPicture(NomiArt.icon(t.flavour, t.kind), 40.dp, Modifier.alpha(if (t.isDone) 0.45f else 1f))
-        Spacer(Modifier.width(8.dp))
+        NomiPicture(NomiArt.icon(t.flavour, t.kind), 30.dp, Modifier.padding(top = 9.dp).alpha(if (t.isDone) 0.45f else 1f))
+        Spacer(Modifier.width(10.dp))
         Column(
             Modifier
                 .weight(1f)
                 .rowTap(t, a)
                 .padding(top = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Every word is shown: no cut-off text in the list (a summary's full words open with a tap).
-            ThoughtWords(
-                t,
-                MaterialTheme.typography.bodyLarge,
-                color = if (t.isDone) Nomi.Faded else Nomi.Cocoa,
-                decoration = if (t.isDone) TextDecoration.LineThrough else null,
-                full = a.isExpanded(t),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                t.remindAt?.let {
-                    Text(
-                        TimeLabel.reminder(it, env.now, env.use24h),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = when {
+            // One line (two at most) until tapped; a tap shows every word, the details and the actions.
+            Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                ThoughtWords(
+                    a.shown(t),
+                    MaterialTheme.typography.bodyLarge,
+                    Modifier.weight(1f),
+                    color = if (t.isDone) Nomi.Faded else Nomi.Cocoa,
+                    decoration = if (t.isDone) TextDecoration.LineThrough else null,
+                    full = open,
+                    maxLines = if (open) Int.MAX_VALUE else 2,
+                )
+                if (!t.details.isNullOrBlank() && !open) DetailsMark()
+                if (t.isPrivate) PrivateMark()
+                t.remindAt?.let { at ->
+                    Spacer(Modifier.width(6.dp))
+                    val label = if (at.toLocalDate() == env.now.toLocalDate()) TimeLabel.time(at, env.use24h) else TimeLabel.day(at, env.now)
+                    Pill(
+                        label,
+                        when {
+                            t.isDone -> Nomi.Line
+                            late -> Nomi.OverdueBg
+                            soon -> Nomi.TodayBg
+                            else -> Nomi.Line
+                        },
+                        when {
                             t.isDone -> Nomi.Faded
                             late -> Nomi.Overdue
-                            soon -> Nomi.Caramel
-                            else -> Nomi.Muted
+                            soon -> Nomi.TodayInk
+                            else -> Nomi.CocoaBody
                         },
+                        modifier = Modifier.semantics { contentDescription = TimeLabel.reminder(at, env.now, env.use24h) },
                     )
                 }
-                if (t.isPrivate) PrivateMark()
             }
+            if (open) Details(t)
+            RowLinks(t, big = false, copy = open)
         }
     }
+}
+
+/** A small page icon: this thought has details, shown with a tap. */
+@Composable
+private fun DetailsMark() {
+    Icon(
+        Icons.Details,
+        contentDescription = "Has details",
+        tint = Nomi.Faded,
+        modifier = Modifier.padding(start = 6.dp).size(15.dp),
+    )
+}
+
+/** A thought's details, every word (shown once it's tapped open). */
+@Composable
+private fun Details(t: Thought, maxLines: Int = Int.MAX_VALUE) {
+    val d = t.details
+    if (d.isNullOrBlank()) return
+    Text(
+        d,
+        style = MaterialTheme.typography.bodyMedium,
+        color = Nomi.CocoaBody,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { contentDescription = "Details: $d" },
+    )
 }
 
 /** Puts the tick on the side of the hand holding the phone. */
@@ -915,7 +967,8 @@ private fun DetailedCard(t: Thought, a: RowActions, card: Color) {
         NomiPicture(NomiArt.icon(t.flavour, t.kind), 44.dp)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ThoughtWords(t, MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), full = a.isExpanded(t))
+            ThoughtWords(a.shown(t), MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), full = a.isExpanded(t))
+            Details(t, maxLines = if (a.isExpanded(t)) Int.MAX_VALUE else 2)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val at = t.remindAt
                 when {
@@ -928,6 +981,7 @@ private fun DetailedCard(t: Thought, a: RowActions, card: Color) {
                 t.flavour?.let { Text(NomiArt.label(it), style = MaterialTheme.typography.bodySmall) }
                 if (t.isPrivate) PrivateMark()
             }
+            RowLinks(t, big = !a.isExpanded(t), copy = a.isExpanded(t))
         }
         if (env.hand != Hand.LEFT) tick()
     }
@@ -1045,6 +1099,8 @@ internal fun ThoughtWords(
     color: Color = Nomi.Cocoa,
     decoration: TextDecoration? = null,
     full: Boolean = true,
+    /** Lines for the words (or the summary) before "…"; tapping a row shows them all. */
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val summary = t.summary
     if (t.waitingForWords) {
@@ -1068,7 +1124,7 @@ internal fun ThoughtWords(
         return
     }
     if (summary.isNullOrBlank()) {
-        Text(t.text, style = style, color = color, textDecoration = decoration, modifier = modifier)
+        Text(t.text, style = style, color = color, textDecoration = decoration, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = modifier)
         return
     }
     Column(modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1077,6 +1133,8 @@ internal fun ThoughtWords(
             style = style.copy(fontWeight = FontWeight.SemiBold),
             color = color,
             textDecoration = decoration,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { contentDescription = "Summary: $summary" },
         )
         Text(

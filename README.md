@@ -72,11 +72,13 @@ The app's home screen has the same list under **How to use**.
 
 | In the panel | What happens |
 |---|---|
-| Tap a row | Show Done, Edit, More and Delete under it (Delete asks "Sure?") |
-| Double-tap a row | Edit it |
+| Tap a row | Open it in place: every word, its details and links, and Done, Edit, More and Delete (Delete asks "Sure?") |
+| Double-tap a row, or Edit | The full Edit screen: title, details (with voice), Task or Note, kind, reminder, links, private |
+| Tap a link preview | Open the link. Hold it, or tap its copy button when the row is open, to copy it |
 | Swipe a row right / left | Tick it off / delete it (with Undo) |
 | Clear, on the Done group | Move finished tasks to Recently deleted (with Undo) |
-| Mic inside the typing box | Add words by voice to what's already there |
+| Mic inside the typing box | Add words by voice to what's already there (always words, even with voice notes on) |
+| Paste a link | A one-line preview with its picture appears above the box; ✕ keeps just the link |
 | Hold a task, drag it up onto Nomi | Done (Nomi eats it) |
 | Hold a task, drag it down | Put it off: Tonight, Tomorrow or Weekend |
 | Hold a task and let go | Pick it, then pick more to share, finish or delete |
@@ -86,7 +88,7 @@ The app's home screen has the same list under **How to use**.
 | Tap a locked row | Unlock private thoughts until the panel closes |
 | Wallet button | Money: who owes whom |
 
-From any app, **Share › Nomi** puts the shared text in a quick note.
+From any app, **Share › Nomi** puts the shared text in a quick note. A shared link (from YouTube, Chrome, Amazon…) shows its preview there too.
 
 With TalkBack on, the bubble offers "Talk to Nomi" and "Type a thought" actions, and every row offers "Mark done" and "Delete", so nothing depends on shaking, holding or swiping.
 
@@ -206,6 +208,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [x] v0.6: sounds
 - [x] v0.7: tap a task for its actions, double-tap to edit, finished tasks clear away, talking through pauses, summaries of long thoughts
 - [x] v0.8: encrypted database and draft, password-locked backups, softer blue theme for Nomi, repeating money with a starting amount
+- [x] v0.10: link previews (picture, title, site) in every view, a simpler one-line Simple view, a full Edit screen with details, copy links out
 - [x] v0.9: voice notes (recording kept, encrypted) turned into words and summaries by Gemini with your own key, in English, Hindi or Hinglish; Gemini summaries for long typed thoughts
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
@@ -226,7 +229,7 @@ Nomi stores everything in the app's private storage on your phone, **encrypted**
 - If the phone's Keystore is ever reset (some factory resets do this), the database can't be opened. Nomi then starts empty and keeps the old file aside; restore from your backup.
 - What is **not** encrypted: settings (like your chosen buddy or panel size), and share links, which are meant to be read by whoever you send them to.
 
-**Internet.** From 0.5.0, Nomi has the internet permission, for backing up to your Google account and, from 0.9.0, for Gemini (only if you add your own key; see below). Until you link an account it makes no network requests. Once linked, it talks only to `www.googleapis.com`: to read your email address (to show which account is linked) and to read and write one file, `Nomi backup.json`, in your Drive's hidden app data folder. That folder is visible only to Nomi; it doesn't count as a file in your Drive list, though it uses your storage, and you can delete it in Drive › Settings › Manage apps. Nomi can't see any other Drive files. Signing in and saying OK happen on Google Play services' own screens, so Nomi never sees your password. *Unlink* stops the backups and takes back Nomi's access; the backup stays in Drive so you can restore it later. The backup runs through Android's WorkManager, which adds two small permissions: network state (to wait until you're online) and wake lock (to finish an upload it started). There are no ads or analytics of Nomi's own. One exception since 0.7.0: the ML Kit library used for summaries includes Google's data transport, which ML Kit uses to send Google usage and performance data about the summarizer. Nomi doesn't control what it sends, and we haven't checked its traffic; Google's ML Kit terms describe it. Your thoughts are summarized on the phone, not sent to a server for that.
+**Internet.** From 0.5.0, Nomi has the internet permission, for backing up to your Google account and, from 0.9.0, for Gemini (only if you add your own key; see below). Until you link an account it makes no network requests. Once linked, it talks only to `www.googleapis.com`: to read your email address (to show which account is linked) and to read and write one file, `Nomi backup.json`, in your Drive's hidden app data folder. That folder is visible only to Nomi; it doesn't count as a file in your Drive list, though it uses your storage, and you can delete it in Drive › Settings › Manage apps. Nomi can't see any other Drive files. Signing in and saying OK happen on Google Play services' own screens, so Nomi never sees your password. *Unlink* stops the backups and takes back Nomi's access; the backup stays in Drive so you can restore it later. The backup runs through Android's WorkManager, which adds two small permissions: network state (to wait until you're online) and wake lock (to finish an upload it started). **Link previews (from 0.10.0).** When a thought has a link, the phone opens that page once to read its title and picture, the way chat apps do. That visit tells the website your phone's IP address and that someone opened the page; Nomi identifies itself as "NomiLinkPreview" and sends no cookies or account details. YouTube links are read through YouTube's own oEmbed address and thumbnail server. The title is kept in the encrypted database and the picture in an encrypted file, so previews show offline. Nomi only fetches over HTTPS, never into your home network (addresses like 192.168.x.x), and **never for private thoughts**. ✕ on a preview, or *Hide previews* in Edit, keeps the link as plain text. There are no ads or analytics of Nomi's own. One exception since 0.7.0: the ML Kit library used for summaries includes Google's data transport, which ML Kit uses to send Google usage and performance data about the summarizer. Nomi doesn't control what it sends, and we haven't checked its traffic; Google's ML Kit terms describe it. Your thoughts are summarized on the phone, not sent to a server for that.
 
 **Private thoughts** are encrypted like everything else in the database, and on top of that hidden behind your fingerprint. Nomi hides them from anyone using or looking at your unlocked phone: in the list, in reminders (which say only "a private reminder") and in the "Saved" message. Unlocking uses Android's own fingerprint, face or screen-lock check; Nomi never sees your fingerprint or PIN. If the phone has no screen lock, private thoughts cannot be locked, and Nomi says so.
 

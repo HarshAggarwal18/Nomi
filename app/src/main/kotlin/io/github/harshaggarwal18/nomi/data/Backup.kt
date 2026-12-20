@@ -105,6 +105,8 @@ class Backup(
                     putOpt("deletedAt", t.deletedAt)
                     put("isPrivate", t.isPrivate)
                     t.summary?.let { put("summary", it) }
+                    t.details?.let { put("details", it) }
+                    if (t.hidePreviews) put("hidePreviews", true)
                 }
             )
         }
@@ -272,6 +274,8 @@ class Backup(
                         deletedAt = o.longOrNull("deletedAt"),
                         isPrivate = o.optBoolean("isPrivate", false),
                         summary = o.optString("summary").trim().takeIf { it.isNotEmpty() },
+                        details = o.optString("details").trim().takeIf { it.isNotEmpty() },
+                        hidePreviews = o.optBoolean("hidePreviews", false),
                     )
                 )
                 addedThoughts++

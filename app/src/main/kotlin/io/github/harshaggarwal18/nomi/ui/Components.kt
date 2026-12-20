@@ -251,6 +251,9 @@ object Icons {
     val Select: ImageVector = stroke("select", "M4 6.5l1.8 1.8L9 5M12 7h8M4 13.5l1.8 1.8L9 12M12 14h8M12 20h8M4.5 20h3", width = 2.2f)
     val Share: ImageVector = stroke("share", "M12 15V4M7.5 8.5L12 4l4.5 4.5M5 13v6.5h14V13", width = 2.2f)
     val Grip: ImageVector = stroke("grip", "M6 12l6-6M6 18l12-12M12 18l6-6", width = 2.4f)
+    val Link: ImageVector = stroke("link", "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1", width = 2.2f)
+    val Details: ImageVector = stroke("details", "M6 4h9l3 3v13H6zM9 11h6M9 15h4", width = 2.2f)
+    val Copy: ImageVector = stroke("copy", "M9 9h10v11H9zM5 15V4h10", width = 2.2f)
     val Keyboard: ImageVector = stroke("keyboard", "M3 7h18v11H3zM7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14.5h8", width = 2.2f)
 
     private fun stroke(name: String, pathData: String, width: Float = 2.5f): ImageVector =

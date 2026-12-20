@@ -111,6 +111,8 @@ sealed interface PanelScreen {
         val editFromList: Boolean = false,
     ) : PanelScreen
     data class Item(val id: Long) : PanelScreen
+    /** The full Edit screen for one thought. [back] is where Cancel and Save return to. */
+    data class Edit(val id: Long, val back: PanelScreen = List()) : PanelScreen
     /** Nomi is being held: listen, then save what was said. */
     data object Voice : PanelScreen
     /** Shake: a small thinking note above the keyboard. [from] names the app the words came from. */
@@ -174,6 +176,8 @@ fun PanelRoot(
     voice: Voice,
     onStartVoice: () -> Unit,
     closeAfterSave: Boolean,
+    /** The mic inside a typing box: always words, never a voice recording. */
+    onDictate: () -> Unit = onStartVoice,
     onShare: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -255,6 +259,7 @@ fun PanelRoot(
             drag.active -> drag.cancel()
             selection != null -> selection = null
             screen is PanelScreen.Item -> onNavigate(PanelScreen.List())
+            screen is PanelScreen.Edit -> onNavigate(screen.back)
             screen is PanelScreen.List && screen.editId != null -> onNavigate(PanelScreen.Item(screen.editId))
             screen is PanelScreen.Resize -> onNavigate(PanelScreen.List())
             screen is PanelScreen.MoneyEdit -> onNavigate(screen.back)
@@ -309,7 +314,7 @@ fun PanelRoot(
             from = screen.from,
             hidden = { hidden.value },
             voice = voice,
-            onStartVoice = onStartVoice,
+            onStartVoice = onDictate,
             onClose = close,
             onExpand = { onNavigate(PanelScreen.List(typing = true)) },
             onSaved = {
@@ -530,7 +535,7 @@ fun PanelRoot(
                                 },
                                 onClose = close,
                                 onMoney = { onNavigate(PanelScreen.Money) },
-                                onEdit = { id -> onNavigate(PanelScreen.List(typing = true, editId = id, editFromList = true)) },
+                                onEdit = { id -> onNavigate(PanelScreen.Edit(id, back = PanelScreen.List())) },
                                 onClearDone = { ids ->
                                     Sounds.play(Sfx.DELETE)
                                     scope.launch { graph.repo.deleteAll(ids) }
@@ -570,7 +575,7 @@ fun PanelRoot(
                                             editId = list.editId,
                                             autoFocus = list.typing || list.editId != null,
                                             voice = voice,
-                                            onStartVoice = onStartVoice,
+                                            onStartVoice = onDictate,
                                             onSaved = { id, wasEdit ->
                                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                                 Sounds.play(Sfx.NOM)
@@ -593,11 +598,24 @@ fun PanelRoot(
                             id = screen.id,
                             dragHandle = dragHandle,
                             onBack = { onNavigate(PanelScreen.List()) },
-                            onEdit = { onNavigate(PanelScreen.List(typing = true, editId = screen.id)) },
+                            onEdit = { onNavigate(PanelScreen.Edit(screen.id, back = PanelScreen.Item(screen.id))) },
                             onDeleted = {
                                 Sounds.play(Sfx.DELETE)
                                 notice = Notice("Moved to Recently deleted") { graph.repo.restore(screen.id) }
                                 onNavigate(PanelScreen.List())
+                            },
+                        )
+                        is PanelScreen.Edit -> EditPanel(
+                            env = env,
+                            id = screen.id,
+                            voice = voice,
+                            onDictate = onDictate,
+                            dragHandle = dragHandle,
+                            onCancel = { onNavigate(screen.back) },
+                            onSaved = {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                Sounds.play(Sfx.NOM)
+                                onNavigate(screen.back)
                             },
                         )
                         PanelScreen.Voice -> VoicePanel(
@@ -605,7 +623,7 @@ fun PanelRoot(
                             voice = voice,
                             dragHandle = dragHandle,
                             onStart = onStartVoice,
-                            onEdit = { id -> onNavigate(PanelScreen.List(typing = true, editId = id)) },
+                            onEdit = { id -> onNavigate(PanelScreen.Edit(id, back = PanelScreen.List())) },
                             onType = { onNavigate(PanelScreen.List(typing = true)) },
                             onDone = close,
                         )

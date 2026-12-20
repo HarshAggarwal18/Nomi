@@ -134,6 +134,10 @@ fun ItemPanel(env: PanelEnv, id: Long, dragHandle: Modifier, onBack: () -> Unit,
                     Text(t.text, fontSize = 17.sp, lineHeight = 25.sp, style = MaterialTheme.typography.bodyLarge, color = Nomi.CocoaBody)
                 }
             }
+            t.details?.takeIf { it.isNotBlank() }?.let { d ->
+                Text(d, fontSize = 17.sp, lineHeight = 25.sp, style = MaterialTheme.typography.bodyLarge, color = Nomi.CocoaBody)
+            }
+            RowLinks(t, big = true)
             t.recording?.let { name -> PlayRecording(name) }
             Text(
                 "Caught " + TimeLabel.day(t.createdAt, env.now).replaceFirstChar { it.lowercase() } + ", " + TimeLabel.time(t.createdAt, env.use24h),

@@ -96,7 +96,8 @@ class PanelActivity : FragmentActivity() {
                         lock = { unlocked = false },
                     ),
                     voice = voice,
-                    onStartVoice = ::startVoice,
+                    onStartVoice = { startVoice() },
+                    onDictate = { startVoice(live = true) },
                     closeAfterSave = closeAfterSave,
                     onShare = ::share,
                 )
@@ -177,8 +178,9 @@ class PanelActivity : FragmentActivity() {
         graph.events.setVoiceActive(to is PanelScreen.Voice)
     }
 
-    private fun startVoice() {
-        val record = graph.settings.current.holdToRecord
+    /** Holding Nomi records a voice note (if that's on); [live] (a typing box's mic) always types the words. */
+    private fun startVoice(live: Boolean = false) {
+        val record = !live && graph.settings.current.holdToRecord
         val begin = { if (record) voice.startRecording() else voice.start() }
         if (!record && !voice.available) {
             Toast.makeText(this, "This phone has no speech service, so type it instead.", Toast.LENGTH_LONG).show()

@@ -46,7 +46,44 @@ data class ThoughtEntity(
     val recording: String? = null,
     /** Added in version 6: a voice note not yet turned into words. */
     @ColumnInfo(defaultValue = "0") val waitingForWords: Boolean = false,
+    /** Added in version 7: more about the thought, from the full Edit screen. */
+    val details: String? = null,
+    /** Added in version 7: link previews removed with ✕. */
+    @ColumnInfo(defaultValue = "0") val hidePreviews: Boolean = false,
 )
+
+/**
+ * A link's preview, fetched once and kept (the database is encrypted, and so is the picture file).
+ * Added in version 7. [failedAt] marks a page that couldn't be read, to try again later.
+ */
+@Entity(tableName = "link_previews")
+data class LinkPreviewEntity(
+    @PrimaryKey val url: String,
+    val title: String?,
+    val site: String,
+    /** The encrypted picture's file name in the app's own storage, if the page had one. */
+    val image: String?,
+    val fetchedAt: Long,
+    val failedAt: Long? = null,
+)
+
+@Dao
+interface LinkPreviewDao {
+    @Query("SELECT * FROM link_previews")
+    fun observe(): Flow<List<LinkPreviewEntity>>
+
+    @Query("SELECT * FROM link_previews WHERE url = :url")
+    suspend fun get(url: String): LinkPreviewEntity?
+
+    @Query("SELECT * FROM link_previews")
+    suspend fun all(): List<LinkPreviewEntity>
+
+    @androidx.room.Upsert
+    suspend fun put(entity: LinkPreviewEntity)
+
+    @Query("DELETE FROM link_previews WHERE url IN (:urls)")
+    suspend fun delete(urls: List<String>)
+}
 
 @Dao
 interface ThoughtDao {
@@ -74,6 +111,9 @@ interface ThoughtDao {
 
     @Query("UPDATE thoughts SET remindAt = :remindAt, updatedAt = :now WHERE id = :id")
     suspend fun setReminder(id: Long, remindAt: Long?, now: Long)
+
+    @Query("UPDATE thoughts SET hidePreviews = :hide, updatedAt = :now WHERE id = :id")
+    suspend fun setHidePreviews(id: Long, hide: Boolean, now: Long)
 
     @Query("UPDATE thoughts SET isPrivate = :isPrivate, updatedAt = :now WHERE id = :id")
     suspend fun setPrivate(id: Long, isPrivate: Boolean, now: Long)
@@ -179,8 +219,8 @@ interface MoneyDao {
 }
 
 @Database(
-    entities = [ThoughtEntity::class, MoneyEntity::class, MoneyRepeatEntity::class],
-    version = 6,
+    entities = [ThoughtEntity::class, MoneyEntity::class, MoneyRepeatEntity::class, LinkPreviewEntity::class],
+    version = 7,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -188,12 +228,14 @@ interface MoneyDao {
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 6, to = 7),
     ],
 )
 abstract class NomiDatabase : RoomDatabase() {
     abstract fun thoughts(): ThoughtDao
     abstract fun money(): MoneyDao
     abstract fun repeats(): MoneyRepeatDao
+    abstract fun previews(): LinkPreviewDao
 
     companion object {
         /**
@@ -294,6 +336,8 @@ fun ThoughtEntity.toThought(): Thought = Thought(
     summary = summary,
     recording = recording,
     waitingForWords = waitingForWords,
+    details = details,
+    hidePreviews = hidePreviews,
 )
 
 fun MoneyEntity.toEntry(): MoneyEntry = MoneyEntry(

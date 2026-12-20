@@ -29,7 +29,14 @@ data class Thought(
     val recording: String? = null,
     /** A voice note still waiting for Gemini to turn it into words. */
     val waitingForWords: Boolean = false,
+    /** More about the thought, written in the full Edit screen. [text] stays the one-line title. */
+    val details: String? = null,
+    /** The link previews were removed with ✕: links show as plain text only. */
+    val hidePreviews: Boolean = false,
 ) {
+    /** Every link in the title and details, in order. */
+    val links: List<String> get() = Links.find(listOfNotNull(text, details).joinToString("\n"))
+
     val isDone: Boolean get() = doneAt != null
     val isDeleted: Boolean get() = deletedAt != null
 

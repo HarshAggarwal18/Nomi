@@ -126,6 +126,8 @@ fun Composer(
     var busy by remember { mutableStateOf(false) }
     var justSaved by remember { mutableStateOf<String?>(null) }
     var voiceNote by remember { mutableStateOf<String?>(null) }
+    // ✕ on the pasted link's preview: the link stays, as plain text.
+    var hidePreview by remember { mutableStateOf(false) }
 
     LaunchedEffect(env.private.unlocked) {
         if (draftWaiting && env.private.unlocked) {
@@ -149,6 +151,15 @@ fun Composer(
     }
 
     val text = field.text
+    val links = remember(text) { io.github.harshaggarwal18.nomi.core.Links.find(text) }
+    if (links.isEmpty() && hidePreview) hidePreview = false
+    // A pasted link gets its preview fetched straight away (never for a private thought: fetching tells the site).
+    LaunchedEffect(links, isPrivate) {
+        if (links.isNotEmpty() && !isPrivate) {
+            delay(500)
+            links.forEach { graph.previews.want(it) }
+        }
+    }
     val flavour = if (userPicked) picked else FlavourGuesser.guess(text)
     val hint = remember(text, env.now) { TimeHintParser.parse(text, env.now) }
     val listening = voice.busy
@@ -226,11 +237,12 @@ fun Composer(
                 busy = false
                 onSaved(editId, true)
             } else {
-                val id = graph.repo.add(clean, kind, flavour, remindAt, isPrivate)
+                val id = graph.repo.add(clean, kind, flavour, remindAt, isPrivate, hidePreviews = hidePreview)
                 drafts.clear()
                 graph.events.emit(NomiEvent.Saved(id, flavour, clean, isPrivate))
                 justSaved = if (isPrivate) "Saved privately" else "Nom! Saved"
                 field = TextFieldValue("")
+                hidePreview = false
                 kind = Kind.TASK
                 picked = null
                 userPicked = false
@@ -332,6 +344,21 @@ fun Composer(
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                         .animateContentSize(),
                 )
+            }
+
+            // A pasted link shows its preview in one line, like a chat app; ✕ keeps just the link.
+            if (links.isNotEmpty() && !isPrivate && !hidePreview) {
+                LinkStrip(links.first(), height = 46.dp) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clickable(role = Role.Button, onClickLabel = "Remove the preview") { hidePreview = true }
+                            .semantics { contentDescription = "Remove the preview" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Close, contentDescription = null, tint = Nomi.Muted, modifier = Modifier.size(16.dp))
+                    }
+                }
             }
 
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -494,7 +521,7 @@ private fun FlavourChip(flavour: Flavour?, kind: Kind, open: Boolean, onClick: (
 
 /** Task or note, and the flavour. Opened from the flavour chip. */
 @Composable
-private fun OptionsCard(kind: Kind, flavour: Flavour?, auto: Boolean, onKind: (Kind) -> Unit, onFlavour: (Flavour?) -> Unit) {
+internal fun OptionsCard(kind: Kind, flavour: Flavour?, auto: Boolean, onKind: (Kind) -> Unit, onFlavour: (Flavour?) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()

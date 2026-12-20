@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.10.0 (2026-12-20)
+
+Link previews, a simpler Simple view, and a full Edit screen.
+
+**Link previews**
+- **Paste a link and its preview appears above the typing box** in one line: the page's picture, title and site, like a chat app. ✕ keeps just the link, as text.
+- **In the list:** Simple view shows each link as a slim strip with a small picture; Detailed view shows a bigger card. Tap to open the link.
+- **Share a link into Nomi** from YouTube, Chrome or any app: it lands in the quick note with its preview.
+- **Copy a link back out:** hold any link preview, or tap a thought open and use the copy button on its link.
+- YouTube links show the video's real thumbnail and title. Pages that give no picture (login pages, PDFs) show a link icon with the title or file name.
+- The phone fetches each page once, then keeps the title (in the encrypted database) and the picture (in an encrypted file), so previews show offline. Private thoughts never fetch. See Privacy in the README.
+
+**A simpler Simple view**
+- One line per thought (two at most): a small kind icon, your words, a small time chip (red when overdue), the tick. Links leave the words and show as their preview instead.
+- A small page icon means the thought has details. Tap the thought to open it in place: every word, the details, its links, and Done, Edit, More, Delete.
+
+**Edit in full**
+- Double-tap a thought, or tap Edit, for the full Edit screen: title (what Simple view shows), details, Task or Note, kind, reminder, links with previews, and private. Each box has its own mic. Nothing changes until Save; Cancel or Back leaves it as it was.
+- Detailed view and the one-thought screen show the details too.
+
+**Fixes**
+- With "Hold Nomi to record a voice note" on, the mic inside the typing box started a voice recording that was then lost. It now always types your words.
+- Edit could close straight away if it opened before the list had loaded. It now waits for the thought.
+
 ## 0.9.0 (2026-12-20)
 
 Voice notes that turn into words and summaries, in English, Hindi or Hinglish.

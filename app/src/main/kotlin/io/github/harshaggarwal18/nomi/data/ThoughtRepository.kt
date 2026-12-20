@@ -28,6 +28,8 @@ class ThoughtRepository(
         isPrivate: Boolean = false,
         recording: String? = null,
         waitingForWords: Boolean = false,
+        details: String? = null,
+        hidePreviews: Boolean = false,
     ): Long {
         val now = clock()
         val id = dao.insert(
@@ -43,17 +45,29 @@ class ThoughtRepository(
                 isPrivate = isPrivate,
                 recording = recording,
                 waitingForWords = waitingForWords,
+                details = details?.trim()?.takeIf { it.isNotEmpty() },
+                hidePreviews = hidePreviews,
             )
         )
         remindAt?.let { reminders.schedule(id, it.toMillis()) }
         return id
     }
 
-    suspend fun edit(id: Long, text: String, kind: Kind, flavour: Flavour?, remindAt: LocalDateTime?, isPrivate: Boolean) {
+    /** Changes a thought. [details] null keeps the details it has; "" removes them. */
+    suspend fun edit(
+        id: Long,
+        text: String,
+        kind: Kind,
+        flavour: Flavour?,
+        remindAt: LocalDateTime?,
+        isPrivate: Boolean,
+        details: String? = null,
+    ) {
         val row = dao.get(id) ?: return
         dao.update(
             row.copy(
                 text = text.trim(),
+                details = if (details == null) row.details else details.trim().takeIf { it.isNotEmpty() },
                 // New words need a new summary; the old one may no longer be true.
                 summary = if (row.text == text.trim()) row.summary else null,
                 // Typing your own words over a voice note means they win over Gemini's.
@@ -80,6 +94,9 @@ class ThoughtRepository(
     }
 
     suspend fun setPrivate(id: Long, isPrivate: Boolean) = dao.setPrivate(id, isPrivate, clock())
+
+    /** ✕ on a preview: the links stay, shown as plain text. */
+    suspend fun setHidePreviews(id: Long, hide: Boolean) = dao.setHidePreviews(id, hide, clock())
 
     suspend fun setReminder(id: Long, at: LocalDateTime?) {
         dao.setReminder(id, at?.toMillis(), clock())
