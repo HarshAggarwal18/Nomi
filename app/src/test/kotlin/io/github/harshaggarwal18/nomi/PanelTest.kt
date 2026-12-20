@@ -256,8 +256,10 @@ class PanelTest {
         compose.setContent {
             NomiTheme { Home(Access(overlay = true, notifications = true, exactAlarms = true, batteryFree = true), AccessActions({}, {}, {}, {}, {}, {}, {}, {}, {})) }
         }
-        compose.onNodeWithText("How to use").performScrollTo()
+        compose.onNodeWithText("VOICE AND SUMMARIES").performScrollTo()
         compose.onRoot().captureRoboImage("src/test/screenshots/26_home_how_to_use.png")
+        compose.onNodeWithText("MONEY").performScrollTo()
+        compose.onRoot().captureRoboImage("src/test/screenshots/26b_home_how_to_use_more.png")
         compose.onNodeWithText("Link Google account").performScrollTo()
         compose.onRoot().captureRoboImage("src/test/screenshots/27_home_backup.png")
     }

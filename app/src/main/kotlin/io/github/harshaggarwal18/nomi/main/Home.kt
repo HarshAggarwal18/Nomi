@@ -180,29 +180,44 @@ fun Home(access: Access, actions: AccessActions) {
 
         SectionLabel("How to use")
         Card {
-            // One line each. The full story lives on the screens themselves.
+            // Grouped so you can find a feature by what you want to do. One line each.
+            GestureGroup("The bubble", first = true)
             Gesture("Tap ${NomiArt.name}", if (settings.tapAction == TapAction.LIST) "Your list" else "Start typing")
             Gesture("Shake ${NomiArt.name}", "Quick note")
+            Gesture("Push ${NomiArt.name} into the edge", "It peeks; tap to bring it back")
+            Gesture("Drag ${NomiArt.name} to \u2715", "Hide it")
+
+            GestureGroup("Add a thought")
+            Gesture("Type, then send", "Saved at once")
+            Gesture("Lock beside the typing box", "Private (fingerprint)")
+            Gesture("Share text from any app", "Lands in a Nomi note")
+
+            GestureGroup("Voice and summaries")
             Gesture("Hold ${NomiArt.name}, talk, let go", "Voice note saved; Gemini writes it down (Hinglish too)")
             Gesture("Tap a voice note, then More", "Play its recording")
             Gesture("Long thought", "Gets a short summary; your words stay under it")
-            Gesture("Done group \u203A Clear", "Finished tasks go to Recently deleted")
-            Gesture("Push ${NomiArt.name} into the edge", "It peeks; tap to bring it back")
+
+            GestureGroup("Your list")
             Gesture("Tap a task", "Every word, details, links \u00B7 Done \u00B7 Edit \u00B7 More \u00B7 Delete")
             Gesture("Double-tap a task", "Edit in full: title, details, kind, reminder, links")
-            Gesture("Paste or share a link", "A small preview with its picture; tap to open")
-            Gesture("Hold a link, or its copy button", "Copy the link")
             Gesture("Swipe a task", "Right: done \u00B7 Left: delete")
-            Gesture("Hold a task, drag up into ${NomiArt.name}", "Done (${NomiArt.name} eats it)")
-            Gesture("Hold a task, drag down", "Put it off: tonight, tomorrow\u2026")
-            Gesture("Hold a task, let go", "Pick some and share")
+            Gesture("Done group \u203A Clear", "Finished tasks go to Recently deleted")
             Gesture("Pinch the list", "Simple \u2194 Detailed")
             Gesture("Hold the big ${NomiArt.name}", "Fit the panel to your thumb; a smaller panel gets smaller text")
-            Gesture("Lock beside the typing box", "Private (fingerprint)")
+
+            GestureGroup("Drag a task")
+            Gesture("Hold, drag up into ${NomiArt.name}", "Done (${NomiArt.name} eats it)")
+            Gesture("Hold, drag down", "Put it off: tonight, tomorrow\u2026")
+            Gesture("Hold, let go", "Pick some and share")
+
+            GestureGroup("Links")
+            Gesture("Paste or share a link", "A small preview with its picture")
+            Gesture("Tap a link", "Open it")
+            Gesture("Hold a link, or its copy button", "Copy the link")
+
+            GestureGroup("Money")
             Gesture("Money button, bottom of the list", "Who owes whom")
             Gesture("Money \u203A Add \u203A Repeat", "Add an amount every day, week or month")
-            Gesture("Share text from any app", "Lands in a Nomi note")
-            Gesture("Drag ${NomiArt.name} to \u2715", "Hide it")
         }
 
         SectionLabel("Money")
@@ -609,6 +624,13 @@ private fun GoogleBlock(account: String?, status: io.github.harshaggarwal18.nomi
         "Kept in a hidden folder only Nomi can open. Unlinking keeps the backup there; you can delete it in your Google account\u2019s Drive settings.",
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+@Composable
+private fun GestureGroup(title: String, first: Boolean = false) {
+    if (!first) androidx.compose.material3.HorizontalDivider(color = Nomi.Muted.copy(alpha = 0.18f))
+    Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = Nomi.Caramel,
+        modifier = Modifier.semantics { heading() })
 }
 
 @Composable

@@ -61,34 +61,61 @@ Most note apps make you leave what you're doing: unlock, find the app, wait, typ
 
 The app's home screen has the same list under **How to use**.
 
-| On the bubble | What happens |
+### The bubble
+| Do this | What happens |
 |---|---|
 | Tap | Open your list (or start typing, if you choose that in settings) |
 | Shake | A small note above the keyboard |
-| Hold and talk, then let go | Save what you said as a task, with any time you mentioned as its reminder |
 | Drag | Move Nomi; it snaps to the nearest edge |
 | Push into the edge | Dock: Nomi peeks with one eye. Tap to bring it back |
 | Drag onto ✕ | Hide Nomi. Turn "Float on screen" back on in the app |
 
-| In the panel | What happens |
+### Add a thought
+| Do this | What happens |
+|---|---|
+| Type, then send | Saved at once |
+| Lock beside the typing box | Private: only your fingerprint shows it |
+| Mic inside the typing box | Add words by voice to what's already there |
+| Share › Nomi from any app | The shared text lands in a quick note |
+
+### Voice and summaries
+| Do this | What happens |
+|---|---|
+| Hold Nomi, talk, let go | A voice note: Gemini writes down your words (English, Hindi or Hinglish), a summary and any time you said |
+| Tap a voice note, then More | Play its recording |
+| Write a long thought | It gets a short summary; your words stay under it |
+
+### Your list
+| Do this | What happens |
 |---|---|
 | Tap a row | Open it in place: every word, its details and links, and Done, Edit, More and Delete (Delete asks "Sure?") |
 | Double-tap a row, or Edit | The full Edit screen: title, details (with voice), Task or Note, kind, reminder, links, private |
-| Tap a link preview | Open the link. Hold it, or tap its copy button when the row is open, to copy it |
 | Swipe a row right / left | Tick it off / delete it (with Undo) |
 | Clear, on the Done group | Move finished tasks to Recently deleted (with Undo) |
-| Mic inside the typing box | Add words by voice to what's already there (always words, even with voice notes on) |
-| Paste a link | A one-line preview with its picture appears above the box; ✕ keeps just the link |
-| Hold a task, drag it up onto Nomi | Done (Nomi eats it) |
-| Hold a task, drag it down | Put it off: Tonight, Tomorrow or Weekend |
-| Hold a task and let go | Pick it, then pick more to share, finish or delete |
-| Tap the big Nomi, swipe the panel down, or tap above it | Close the panel |
-| Hold the big Nomi | Fit the panel to your thumb |
 | Spread two fingers / pinch | Switch to Detailed / Simple |
+| Hold the big Nomi | Fit the panel to your thumb |
+| Tap the big Nomi, swipe the panel down, or tap above it | Close the panel |
 | Tap a locked row | Unlock private thoughts until the panel closes |
-| Wallet button | Money: who owes whom |
 
-From any app, **Share › Nomi** puts the shared text in a quick note. A shared link (from YouTube, Chrome, Amazon…) shows its preview there too.
+### Drag a task
+| Do this | What happens |
+|---|---|
+| Hold, drag up onto Nomi | Done (Nomi eats it) |
+| Hold, drag down | Put it off: Tonight, Tomorrow or Weekend |
+| Hold and let go | Pick it, then pick more to share, finish or delete |
+
+### Links
+| Do this | What happens |
+|---|---|
+| Paste or share a link | A one-line preview with its picture; ✕ keeps just the link |
+| Tap a preview | Open the link |
+| Hold a preview, or its copy button | Copy the link |
+
+### Money
+| Do this | What happens |
+|---|---|
+| Wallet button | Money: who owes whom |
+| Money › Add › Repeat | Add an amount every day, week or month |
 
 With TalkBack on, the bubble offers "Talk to Nomi" and "Type a thought" actions, and every row offers "Mark done" and "Delete", so nothing depends on shaking, holding or swiping.
 
@@ -208,8 +235,9 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [x] v0.6: sounds
 - [x] v0.7: tap a task for its actions, double-tap to edit, finished tasks clear away, talking through pauses, summaries of long thoughts
 - [x] v0.8: encrypted database and draft, password-locked backups, softer blue theme for Nomi, repeating money with a starting amount
-- [x] v0.10: link previews (picture, title, site) in every view, a simpler one-line Simple view, a full Edit screen with details, copy links out
 - [x] v0.9: voice notes (recording kept, encrypted) turned into words and summaries by Gemini with your own key, in English, Hindi or Hinglish; Gemini summaries for long typed thoughts
+- [x] v0.10: link previews (picture, title, site) in every view, a simpler one-line Simple view, a full Edit screen with details, copy links out
+- [x] v1.0: first full release; How to use grouped by what you want to do
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos

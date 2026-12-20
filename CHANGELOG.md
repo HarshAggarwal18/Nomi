@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0 (2026-12-20)
+
+The first full release: no longer marked as a pre-release.
+
+- **How to use is grouped** under short headings: The bubble, Add a thought, Voice and summaries, Your list, Drag a task, Links, Money. Each feature is still one line.
+- The README's Gestures section uses the same groups.
+- Everything from 0.1 to 0.10 is included. Installs over 0.10 and keeps your data.
+
 ## 0.10.0 (2026-12-20)
 
 Link previews, a simpler Simple view, and a full Edit screen.
