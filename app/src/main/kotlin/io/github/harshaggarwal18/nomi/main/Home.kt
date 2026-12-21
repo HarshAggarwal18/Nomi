@@ -407,6 +407,9 @@ fun Home(access: Access, actions: AccessActions) {
             }
         }
 
+        SectionLabel("Updates")
+        Card { UpdateBlock() }
+
         SectionLabel("About")
         Card {
             LinkRow("Nomi is open source (MIT). See the code", onClick = actions.openSource)
@@ -535,6 +538,58 @@ private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
                 uncheckedBorderColor = Nomi.Muted,
             ),
         )
+    }
+}
+
+/** "Check for updates": asks GitHub, then opens the newest APK so the browser downloads it. */
+@Composable
+private fun UpdateBlock() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val current = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<io.github.harshaggarwal18.nomi.data.UpdateCheck.Result?>(null) }
+    fun open(url: String) {
+        runCatching {
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+    fun check() {
+        busy = true
+        scope.launch {
+            val r = context.graph.updates.check(current)
+            busy = false
+            result = r
+            if (r is io.github.harshaggarwal18.nomi.data.UpdateCheck.Result.Newer) open(r.release.apkUrl ?: r.release.pageUrl)
+        }
+    }
+
+    Text("You have version $current", style = MaterialTheme.typography.bodyMedium, color = Nomi.Muted)
+    when (val r = result) {
+        is io.github.harshaggarwal18.nomi.data.UpdateCheck.Result.Newer -> {
+            Text(
+                if (r.release.apkUrl != null) "Version ${r.release.version} is downloading in your browser. Open it when it finishes to install. Your thoughts and money stay."
+                else "Version ${r.release.version} is out. Its page is open in your browser.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            LinkRow("Download version ${r.release.version} again", onClick = { open(r.release.apkUrl ?: r.release.pageUrl) })
+            LinkRow("What's new", onClick = { open(r.release.pageUrl) })
+        }
+        is io.github.harshaggarwal18.nomi.data.UpdateCheck.Result.UpToDate ->
+            Text("You have the newest version.", style = MaterialTheme.typography.bodyMedium, color = Nomi.Success)
+        io.github.harshaggarwal18.nomi.data.UpdateCheck.Result.Failed -> {
+            Text("Couldn't reach GitHub. Check your internet, or open the releases page.", style = MaterialTheme.typography.bodyMedium, color = Nomi.Overdue)
+            LinkRow("Open the releases page", onClick = { open(io.github.harshaggarwal18.nomi.core.Updates.LATEST_PAGE) })
+        }
+        null -> Unit
+    }
+    if (result !is io.github.harshaggarwal18.nomi.data.UpdateCheck.Result.Newer) {
+        ClayButton(if (busy) "Checking\u2026" else "Check for updates", onClick = { if (!busy) check() }, enabled = !busy)
     }
 }
 

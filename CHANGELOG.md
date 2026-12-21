@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (2026-12-21)
+
+- **Check for updates.** A new Updates section in the app shows your version and a *Check for updates* button. If GitHub has a newer full release, its APK starts downloading in your browser straight away; open it to install over your current Nomi and keep your data. If you're up to date, it says so. If GitHub can't be reached, it offers the releases page.
+- Nomi only contacts GitHub when you tap the button; it never checks by itself.
+
 ## 1.0.0 (2026-12-20)
 
 The first full release: no longer marked as a pre-release.

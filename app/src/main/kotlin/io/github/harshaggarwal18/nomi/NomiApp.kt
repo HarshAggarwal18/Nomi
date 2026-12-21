@@ -73,6 +73,7 @@ class AppGraph(context: Context) {
     val events = AppEvents()
     val voiceNotes = io.github.harshaggarwal18.nomi.data.VoiceNotes(context, repo, vault)
     val previews = io.github.harshaggarwal18.nomi.data.LinkPreviews(context, db.previews(), vault, scope)
+    val updates = io.github.harshaggarwal18.nomi.data.UpdateCheck()
     val summaries = Summaries(context, repo, settings, scope, cloud = {
         voiceNotes.gemini()?.let { g -> io.github.harshaggarwal18.nomi.data.SummaryMaker { text -> kotlinx.coroutines.withContext(Dispatchers.IO) { g.summarize(text) } } }
     })

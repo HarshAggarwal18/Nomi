@@ -264,6 +264,30 @@ class PanelTest {
         compose.onRoot().captureRoboImage("src/test/screenshots/27_home_backup.png")
     }
 
+    /** Check for updates: a newer release opens its APK straight away; the same version says so. */
+    @Test
+    fun updateButtonOpensTheNewestApk() {
+        val apk = "https://github.com/HarshAggarwal18/Nomi/releases/download/v9.9.9/Nomi-v9.9.9.apk"
+        val latest = "v9.9.9"
+        graph.updates.fetcher = io.github.harshaggarwal18.nomi.core.Fetcher { url, _ ->
+            assertEquals(io.github.harshaggarwal18.nomi.core.Updates.LATEST_API, url)
+            val json = """{"tag_name":"$latest","prerelease":false,"draft":false,
+                "html_url":"https://github.com/HarshAggarwal18/Nomi/releases/tag/$latest",
+                "assets":[{"name":"Nomi-$latest.apk","browser_download_url":"$apk"}]}"""
+            io.github.harshaggarwal18.nomi.core.Fetched(url, "application/json", json.toByteArray())
+        }
+        compose.setContent {
+            NomiTheme { Home(Access(overlay = true, notifications = true, exactAlarms = true, batteryFree = true), AccessActions({}, {}, {}, {}, {}, {}, {}, {}, {})) }
+        }
+        compose.onNodeWithText("Check for updates").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Download version 9.9.9 again").fetchSemanticsNodes().isNotEmpty() }
+        val opened = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        assertEquals(android.content.Intent.ACTION_VIEW, opened.action)
+        assertEquals(apk, opened.dataString)
+        compose.onNodeWithText("Download version 9.9.9 again").performScrollTo()
+        compose.onRoot().captureRoboImage("src/test/screenshots/28_update_found.png")
+    }
+
     /** Poni: her pictures on the list and the big cloud, and the whole sheet in her pinks. */
     @Test
     fun poniPanel() {
