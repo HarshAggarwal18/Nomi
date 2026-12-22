@@ -208,7 +208,7 @@ Nothing from this setup goes in the code: no client ID, key or secret. Google ma
 | Floating bubble | `app/.../bubble/` | A View in a foreground service, drawn with `TYPE_APPLICATION_OVERLAY` |
 | Panel: list, note, talking, money, sharing | `app/.../panel/` | Jetpack Compose bottom sheet in a see-through activity |
 | Private thoughts | `panel/PrivateLock.kt` | AndroidX Biometric: fingerprint, face or the screen lock |
-| Talking | `panel/Voice.kt` | Android's `SpeechRecognizer`, restarted after each pause while you hold Nomi so the words keep coming; parsed in `core/SpokenThought.kt` |
+| Talking | `panel/Voice.kt`, `core/Dictation.kt` | Android's `SpeechRecognizer`: on Android 13+ one segmented session that hands over each phrase without restarting (older phones restart after each pause), on-device engine first, then Google's, then the default; formatting on; stops after 10 s of quiet. Tidied by `core/Dictation.kt`, parsed in `core/SpokenThought.kt` |
 | Summaries | `core/Summary.kt`, `data/Summarizer.kt` | ML Kit's on-device GenAI Summarization (Gemini Nano) where the phone has it, checked by `Summary.safe`; otherwise `Summary.tidy` only removes filler. Stored beside the full text, never instead of it |
 | Clearing finished tasks | `core/DoneCleanup.kt` | Runs when the app starts and each time the panel opens |
 | Storage | `app/.../data/` | Room (SQLite) for thoughts and money, SharedPreferences for settings and the draft |
@@ -239,6 +239,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [x] v0.10: link previews (picture, title, site) in every view, a simpler one-line Simple view, a full Edit screen with details, copy links out
 - [x] v1.0: first full release; How to use grouped by what you want to do
 - [x] v1.0.1: Check for updates button
+- [x] v1.1: smoother, more accurate live voice typing, all on the phone
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos
@@ -274,7 +275,7 @@ Nomi stores everything in the app's private storage on your phone, **encrypted**
 
 **Voice notes** (the default when you hold Nomi): Nomi records your voice (AAC, up to 5 minutes), saves the task at once, and keeps the recording encrypted with a key locked by the phone's Keystore, so you can play it back. Recordings are not in backups. They're deleted when their task leaves Recently deleted. Without a Gemini key the task stays as "Voice note · 0:23" with its recording.
 
-**Live talking** (Settings › Voice notes and Gemini › turn off "Hold Nomi to record a voice note") uses your phone's speech service to turn speech into text as you talk, and keeps no recording. On Android 12 and newer, Nomi uses the on-device recognizer when the phone has one. Otherwise the phone's default speech service is used; on many phones that is Google's, which may send the audio to Google. Typing always works without it.
+**Live talking** (Settings › Voice notes and Gemini › turn off "Hold Nomi to record a voice note") uses your phone's speech service to turn speech into text as you talk, and keeps no recording. Nomi picks, in order: the phone's on-device recognizer (Android 12+), then Google's speech service if the phone has it (*Speech Services by Google*), then the phone's default one. It asks every engine to work offline where it can, but an engine without an offline model for your language may send the audio to its maker (Google, or Samsung for Samsung's engine) to turn it into text. On phones set to India or Hindi it asks for English (India), so Hinglish comes out in Roman letters. Capitals, "I" and spoken punctuation ("comma", "full stop", "question mark", "new line") are tidied on the phone by `core/Dictation.kt`. Typing always works without it.
 
 ## License
 

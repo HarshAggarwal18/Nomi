@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 (2026-12-22)
+
+Smoother voice typing, all on the phone.
+
+- **No more stop-start.** On Android 13 and newer, live talking is one long session: words keep flowing through your pauses, a phrase at a time, instead of the speech service stopping and restarting at every pause. It stops when you let go, tap Done talking, or after about 10 seconds of quiet.
+- **A better engine first.** Nomi now tries the phone's on-device recognizer, then Google's speech service (if the phone has it), then the phone's default. Many phones, Samsung among them, default to their own engine, which stops at every pause.
+- **Reads like typing.** The engine adds punctuation and capitals where it can; then Nomi tidies on the phone: sentence capitals, "I" on its own, and spoken punctuation ("comma", "full stop", "question mark", "new line") turned into marks. Your words are never reworded.
+- **Hinglish in Roman letters.** On phones set to India or Hindi, Nomi asks for English (India), so "kal 5 baje call karna" stays as you said it. If an engine doesn't have it, Nomi falls back to the phone's language.
+- Works in the typing box mic, the Edit screen mics, and Hold Nomi to talk (when voice notes are off).
+
 ## 1.0.1 (2026-12-21)
 
 - **Check for updates.** A new Updates section in the app shows your version and a *Check for updates* button. If GitHub has a newer full release, its APK starts downloading in your browser straight away; open it to install over your current Nomi and keep your data. If you're up to date, it says so. If GitHub can't be reached, it offers the releases page.
