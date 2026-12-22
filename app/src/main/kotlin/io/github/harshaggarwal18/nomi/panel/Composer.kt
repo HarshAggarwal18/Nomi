@@ -163,6 +163,8 @@ fun Composer(
     val flavour = if (userPicked) picked else FlavourGuesser.guess(text)
     val hint = remember(text, env.now) { TimeHintParser.parse(text, env.now) }
     val listening = voice.busy
+    // The words as they flow in, typed out smoothly rather than jumping.
+    val heard = rememberTyped(if (listening) voice.partial else "")
 
     // Save the draft shortly after each change, and once more on the way out.
     if (editId == null) {
@@ -334,9 +336,9 @@ fun Composer(
             // then join the end of the text.
             if (listening && text.isNotEmpty()) {
                 Text(
-                    voice.partial.ifBlank { "Listening… keep talking" },
+                    heard.ifBlank { "Listening… keep talking" },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (voice.partial.isBlank()) Nomi.Faded else Nomi.CocoaBody,
+                    color = if (heard.isBlank()) Nomi.Faded else Nomi.CocoaBody,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
@@ -444,13 +446,13 @@ fun Composer(
                             if (text.isEmpty()) {
                                 Text(
                                     when {
-                                        listening && voice.partial.isNotBlank() -> voice.partial
+                                        listening && heard.isNotBlank() -> heard
                                         listening -> "Listening… say it"
                                         isPrivate -> "A private thought…"
                                         else -> "What's on your mind?"
                                     },
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = if (listening && voice.partial.isNotBlank()) Nomi.Cocoa else Nomi.Faded,
+                                    color = if (listening && heard.isNotBlank()) Nomi.Cocoa else Nomi.Faded,
                                 )
                             }
                             Box(Modifier.padding(end = if (text.isNotEmpty() && voice.available && !listening) 28.dp else 0.dp)) { inner() }

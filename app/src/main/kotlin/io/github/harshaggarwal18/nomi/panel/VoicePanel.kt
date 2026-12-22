@@ -1,6 +1,5 @@
 package io.github.harshaggarwal18.nomi.panel
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.SpanStyle
@@ -105,7 +104,11 @@ fun VoicePanel(
             }
             is VoiceState.Recorded -> {
                 voice.clear()
-                val id = graph.voiceNotes.save(s.file, s.durationMs, isPrivate = false)
+                val id = runCatching { graph.voiceNotes.save(s.file, s.durationMs, isPrivate = false) }.getOrElse {
+                    android.util.Log.w("Nomi", "Couldn't save the voice note", it)
+                    problem = "Couldn't save that voice note."
+                    return@LaunchedEffect
+                }
                 graph.events.emit(NomiEvent.Saved(id, null, "Voice note"))
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 Sounds.play(Sfx.NOM)
@@ -203,7 +206,7 @@ private fun Listening(voice: Voice, onStop: () -> Unit, onCancel: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (ready) "Recording  %d:%02d".format(s / 60, s % 60) else "Getting ready…", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "English, Hindi or Hinglish. Let go of Nomi when you're done",
+                "English, Hindi or Hinglish. Let go, tap Done, or just stop talking",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Nomi.Muted,
                 textAlign = TextAlign.Center,
@@ -223,19 +226,23 @@ private fun Listening(voice: Voice, onStop: () -> Unit, onCancel: () -> Unit) {
             color = Nomi.Muted,
         )
     }
-    // Settled words in full ink, words still being worked out a shade lighter, so the text
-    // grows steadily instead of jumping. Long thoughts scroll to keep the newest words in view.
+    // The words type themselves out as you talk, a letter a frame, with a soft caret at the end:
+    // settled words in full ink, words still being worked out a shade lighter. Long thoughts
+    // scroll to keep the newest words in view.
+    val typed = rememberTyped(voice.partial)
+    val caret = caretAlpha()
     val words = buildAnnotatedString {
-        if (voice.partial.isBlank()) {
+        if (typed.isBlank()) {
             withStyle(SpanStyle(color = Nomi.Faded)) { append("Try: “Call mom tomorrow at 6”") }
         } else {
-            withStyle(SpanStyle(color = Nomi.Cocoa)) { append(voice.settled) }
-            if (voice.settled.isNotBlank() && voice.live.isNotBlank()) append(" ")
-            withStyle(SpanStyle(color = Nomi.CocoaBody)) { append(voice.live) }
+            val firm = typed.commonPrefixWith(voice.settled).length
+            withStyle(SpanStyle(color = Nomi.Cocoa)) { append(typed.substring(0, firm)) }
+            withStyle(SpanStyle(color = Nomi.CocoaBody)) { append(typed.substring(firm)) }
+            if (ready) withStyle(SpanStyle(color = Nomi.Caramel.copy(alpha = caret))) { append("\u2009\u258F") }
         }
     }
     val scroll = rememberScrollState()
-    LaunchedEffect(voice.partial) { scroll.animateScrollTo(scroll.maxValue) }
+    LaunchedEffect(typed.length / 24) { scroll.animateScrollTo(scroll.maxValue) }
     Text(
         words,
         fontSize = 20.sp,
@@ -244,8 +251,7 @@ private fun Listening(voice: Voice, onStop: () -> Unit, onCancel: () -> Unit) {
         textAlign = TextAlign.Center,
         modifier = Modifier
             .heightIn(min = 56.dp, max = 170.dp)
-            .verticalScroll(scroll)
-            .animateContentSize(),
+            .verticalScroll(scroll),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill("Cancel", Nomi.Mist, Nomi.Cocoa, onClick = onCancel)

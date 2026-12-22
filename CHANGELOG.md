@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 (2026-12-22)
+
+**A wardrobe of 66 outfits**
+- 46 new outfits: 23 for Nomi and 23 for Poni, on top of the 20 they had. Nomi has 35, Poni 31.
+- **The wardrobe:** your buddy big in what it wears, with its name; four shelves (Classics, Dress-up, Onesies, Desi) with how many each holds; a grid of that shelf, four to a row, each with its name. One tap dresses (with a little tap you can feel), *Surprise me* picks one at random, *Take off* goes back to none. It opens on the shelf of the outfit you wear.
+- Outfits you already picked stay on: old outfit numbers mean the same outfit.
+
+**Voice**
+- **Words type themselves out** while you talk, a letter at a time with a soft caret, instead of jumping in word by word. A word the speech engine corrects is taken back and typed again. In the talking screen, the typing box and the Edit screen.
+- **Voice notes stop by themselves** about 4 seconds after you finish talking (or after 10 seconds if you say nothing), so a missed let-go can't leave the recording running.
+- **Done always closes.** If something interrupted the panel's closing animation, it stayed open and ignored later taps. Now it always closes, and a second tap closes at once.
+- A voice note that can't be saved says so instead of stopping the app.
+
 ## 1.1.0 (2026-12-22)
 
 Smoother voice typing, all on the phone.

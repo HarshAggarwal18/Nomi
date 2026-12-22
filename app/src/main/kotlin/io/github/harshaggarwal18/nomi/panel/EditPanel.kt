@@ -122,6 +122,7 @@ private fun EditForm(
     var busy by remember { mutableStateOf(false) }
     // Which box spoken words go into.
     var talkingInto by remember { mutableStateOf<String?>(null) }
+    val heard = rememberTyped(if (voice.busy) voice.partial else "")
 
     val links = remember(title.text, details.text) { Links.find(title.text + "\n" + details.text) }
     LaunchedEffect(links, isPrivate, hidePreviews) {
@@ -211,7 +212,7 @@ private fun EditForm(
                     description = "Title",
                     big = true,
                     listening = voice.busy && talkingInto == "title",
-                    partial = voice.partial,
+                    partial = heard,
                     onMic = if (voice.available) ({ talkingInto = "title"; onDictate() }) else null,
                     onStop = { voice.stop() },
                 )
@@ -224,7 +225,7 @@ private fun EditForm(
                     placeholder = "Steps, numbers, links… anything more",
                     minLines = 4,
                     listening = voice.busy && talkingInto != "title",
-                    partial = voice.partial,
+                    partial = heard,
                     onMic = if (voice.available) ({ talkingInto = "details"; onDictate() }) else null,
                     onStop = { voice.stop() },
                 )

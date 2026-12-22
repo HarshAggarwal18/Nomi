@@ -2,6 +2,7 @@ package io.github.harshaggarwal18.nomi.main
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -137,9 +138,7 @@ fun Home(access: Access, actions: AccessActions) {
             }
             val outfits = NomiArt.set(settings.avatar).outfits
             if (outfits.isNotEmpty()) {
-                Setting("Outfit", NomiArt.outfit?.name ?: "No outfit. Pick one to dress ${NomiArt.name} up.") {
-                    OutfitPicker(settings.avatar, settings.outfit) { n -> graph.settings.update { it.copy(outfit = n) } }
-                }
+                OutfitPicker(settings.avatar, settings.outfit) { n -> graph.settings.update { it.copy(outfit = n) } }
             }
             Setting(
                 "App icon",
@@ -462,30 +461,128 @@ internal fun BuddyPicker(selected: Avatar, onSelect: (Avatar) -> Unit) {
     }
 }
 
-/** "No outfit" first, then every outfit this avatar has, in a row you can scroll sideways. */
+/**
+ * The wardrobe: the buddy big in what it wears, shelves to pick from (Classics, Dress-up,
+ * Onesies, Desi), and a grid of that shelf. One tap dresses; "Surprise me" picks one at random.
+ */
 @Composable
 private fun OutfitPicker(avatar: Avatar, selected: Int, onSelect: (Int) -> Unit) {
     val set = NomiArt.set(avatar)
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        (0..set.outfits.size).forEach { n ->
-            val on = n == selected
-            val name = set.outfits.getOrNull(n - 1)?.name ?: "No outfit"
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (on) Nomi.Sky else Nomi.Mist)
-                    .border(if (on) 2.5.dp else 1.dp, if (on) Nomi.Cocoa else Nomi.Line, RoundedCornerShape(16.dp))
-                    .selectable(selected = on, role = Role.RadioButton) { onSelect(n) }
-                    .semantics { contentDescription = name },
-                contentAlignment = Alignment.Center,
-            ) {
-                NomiPicture(set.outfits.getOrNull(n - 1)?.picture ?: set.happy, 54.dp)
+    val worn = set.outfits.getOrNull(selected - 1)
+    val groups = remember(avatar) { io.github.harshaggarwal18.nomi.ui.OutfitGroup.entries.filter { g -> set.outfits.any { it.group == g } } }
+    var shelf by remember(avatar) { mutableStateOf(worn?.group ?: groups.first()) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun pick(n: Int) {
+        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        onSelect(n)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Outfit", style = MaterialTheme.typography.labelLarge)
+        // The buddy, big, in what it wears now.
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Nomi.Sky).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            androidx.compose.animation.Crossfade(targetState = worn?.picture ?: set.happy, label = "outfit") { pic ->
+                NomiPicture(pic, 96.dp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(worn?.name ?: "No outfit", style = MaterialTheme.typography.titleMedium, color = Nomi.Cocoa)
+                Text(
+                    if (worn != null) worn.group.title else "${set.outfits.size} to try on",
+                    style = MaterialTheme.typography.bodySmall, color = Nomi.Muted,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WardrobeChip("Surprise me") {
+                        val choices = set.outfits.indices.map { it + 1 }.filter { it != selected }
+                        val n = choices.random()
+                        set.outfits.getOrNull(n - 1)?.let { shelf = it.group }
+                        pick(n)
+                    }
+                    if (worn != null) WardrobeChip("Take off") { pick(0) }
+                }
             }
         }
+        // Shelves.
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nomi.Mist).padding(4.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            groups.forEach { g ->
+                val on = g == shelf
+                val count = set.outfits.count { it.group == g }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (on) Nomi.White else androidx.compose.ui.graphics.Color.Transparent)
+                        .selectable(selected = on, role = Role.Tab) { shelf = g }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(g.title, style = MaterialTheme.typography.labelMedium, color = if (on) Nomi.Cocoa else Nomi.Muted, maxLines = 1)
+                    Text("$count", style = MaterialTheme.typography.labelSmall, color = Nomi.Faded)
+                }
+            }
+        }
+        // The shelf: four to a row, each with its name.
+        val onShelf = set.outfits.withIndex().filter { it.value.group == shelf }
+        androidx.compose.animation.AnimatedContent(targetState = shelf, label = "shelf") { g ->
+            val items = set.outfits.withIndex().filter { it.value.group == g }
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (i, outfit) -> OutfitTile(outfit, on = i + 1 == selected, Modifier.weight(1f)) { pick(i + 1) } }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        if (onShelf.isEmpty()) Text("Nothing here yet.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun WardrobeChip(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Nomi.White)
+            .border(1.dp, Nomi.Line, RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = MaterialTheme.typography.labelMedium, color = Nomi.Cocoa) }
+}
+
+@Composable
+private fun OutfitTile(outfit: io.github.harshaggarwal18.nomi.ui.Outfit, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val grow by androidx.compose.animation.core.animateFloatAsState(
+        if (on) 1.03f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
+        label = "tile",
+    )
+    Column(
+        modifier
+            .graphicsLayer { scaleX = grow; scaleY = grow }
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (on) Nomi.Sky else Nomi.Mist)
+            .border(if (on) 2.5.dp else 1.dp, if (on) Nomi.Cocoa else Nomi.Line, RoundedCornerShape(16.dp))
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = outfit.name }
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        NomiPicture(outfit.picture, 56.dp)
+        Text(
+            outfit.name, style = MaterialTheme.typography.labelSmall, color = Nomi.CocoaBody,
+            maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, minLines = 2,
+        )
     }
 }
 

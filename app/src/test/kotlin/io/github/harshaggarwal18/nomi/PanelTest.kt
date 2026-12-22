@@ -330,8 +330,36 @@ class PanelTest {
         assertTrue(Palette.current === Palette.blue)
         assertEquals(NomiArt.nomi.happy, NomiArt.portrait)
         // An outfit number the buddy doesn't have means no outfit, not a crash.
-        graph.settings.update { it.copy(avatar = Avatar.PONI, outfit = 12) }
+        graph.settings.update { it.copy(avatar = Avatar.PONI, outfit = 99) }
         assertEquals(NomiArt.poni.happy, NomiArt.portrait)
+    }
+
+    /** All 66 outfits: the old ones keep their numbers, and every shelf has outfits for both buddies. */
+    @Test
+    fun wardrobeHasEveryOutfitOnItsShelf() {
+        assertEquals(35, NomiArt.nomi.outfits.size)
+        assertEquals(31, NomiArt.poni.outfits.size)
+        // Saved outfit numbers still mean the same outfit.
+        assertEquals("UFO hat", NomiArt.nomi.outfits[11].name)
+        assertEquals("Angel halo", NomiArt.poni.outfits[7].name)
+        for (set in listOf(NomiArt.nomi, NomiArt.poni)) {
+            for (g in io.github.harshaggarwal18.nomi.ui.OutfitGroup.entries) assertTrue(set.outfits.any { it.group == g })
+            assertEquals(set.outfits.size, set.outfits.map { it.picture }.toSet().size)
+        }
+        // A Desi outfit is worn: the wardrobe opens on that shelf.
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 33) }
+        compose.setContent {
+            NomiTheme { Home(Access(overlay = true, notifications = true, exactAlarms = true, batteryFree = true), AccessActions({}, {}, {}, {}, {}, {}, {}, {}, {})) }
+        }
+        compose.onNodeWithText("Pahadi Kumaoni").assertExists()
+        compose.onNodeWithText("Surprise me").performScrollTo()
+        compose.onRoot().captureRoboImage("src/test/screenshots/32_wardrobe_desi.png")
+        compose.onNodeWithText("Onesies").performClick()
+        compose.onNodeWithContentDescription("Kulhad chai").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(32, graph.settings.current.outfit)
+        compose.onNodeWithText("Surprise me").performScrollTo()
+        compose.onRoot().captureRoboImage("src/test/screenshots/33_wardrobe_onesies.png")
     }
 
     /**

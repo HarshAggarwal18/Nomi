@@ -220,9 +220,16 @@ fun PanelRoot(
             closing = true
             Sounds.play(Sfx.CLOSE)
             scope.launch {
-                hidden.animateTo(1f, tween(170))
-                onClose()
+                // Close even if something else moved the sheet mid-animation and cut it short.
+                try {
+                    hidden.animateTo(1f, tween(170))
+                } finally {
+                    onClose()
+                }
             }
+        } else {
+            // Already closing and still here: a second tap closes at once.
+            onClose()
         }
     }
     LaunchedEffect(closeSignal) { if (closeSignal > 0) close() }

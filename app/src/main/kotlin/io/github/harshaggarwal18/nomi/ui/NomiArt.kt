@@ -12,8 +12,19 @@ import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.core.RestingFace
 import io.github.harshaggarwal18.nomi.data.Avatar
 
-/** One outfit: its picture and its name for the picker and for TalkBack. */
-class Outfit(@DrawableRes val picture: Int, val name: String)
+/** The shelves of the outfit picker. */
+enum class OutfitGroup(val title: String) {
+    CLASSICS("Classics"),
+    DRESS_UP("Dress-up"),
+    ONESIES("Onesies"),
+    DESI("Desi"),
+}
+
+/**
+ * One outfit: its picture, its name for the picker and for TalkBack, and its shelf.
+ * Outfits are saved by their place in the list, so new ones only ever go at the end.
+ */
+class Outfit(@DrawableRes val picture: Int, val name: String, val group: OutfitGroup = OutfitGroup.CLASSICS)
 
 /**
  * Every picture of one avatar. Classic is the first Sparkle Cloud art and lacks a few faces,
@@ -155,6 +166,29 @@ object NomiArt {
             Outfit(R.drawable.boy_outfit_10, "Octopus hat"),
             Outfit(R.drawable.boy_outfit_11, "Traffic cone"),
             Outfit(R.drawable.boy_outfit_12, "UFO hat"),
+            Outfit(R.drawable.boy_outfit_13, "Rainbow rocker", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_14, "Angry volcano", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_15, "Sumo champion", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_16, "Banana clown", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_17, "Neon skater", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_18, "Rickshaw raja", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_19, "Cactus cowboy", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_20, "Disco king", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_21, "Samurai", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_22, "Mad scientist", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.boy_outfit_23, "Frog", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_24, "Burger", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_25, "Grumpy penguin", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_26, "Robot", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_27, "Dinosaur", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_28, "Ice cream", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_29, "Panda", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_30, "Rocket", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_31, "Ghost", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_32, "Kulhad chai", OutfitGroup.ONESIES),
+            Outfit(R.drawable.boy_outfit_33, "Pahadi Garhwali", OutfitGroup.DESI),
+            Outfit(R.drawable.boy_outfit_34, "Pahadi Kumaoni", OutfitGroup.DESI),
+            Outfit(R.drawable.boy_outfit_35, "Marwari Seth", OutfitGroup.DESI),
         ),
         backdrop = R.drawable.ic_launcher_boy_background,
     )
@@ -215,6 +249,29 @@ object NomiArt {
             Outfit(R.drawable.poni_outfit_6, "Bunny ears"),
             Outfit(R.drawable.poni_outfit_7, "Pearl tiara"),
             Outfit(R.drawable.poni_outfit_8, "Angel halo"),
+            Outfit(R.drawable.poni_outfit_9, "Rainbow unicorn", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_10, "Chilli queen", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_11, "Bubblegum pop star", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_12, "Mermaid", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_13, "Ladybug garden", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_14, "Roller disco", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_15, "Detective diva", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_16, "Peacock royal", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_17, "Sleepy moon witch", OutfitGroup.DRESS_UP),
+            Outfit(R.drawable.poni_outfit_18, "Bunny", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_19, "Strawberry", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_20, "Cat", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_21, "Butterfly", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_22, "Cupcake", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_23, "Owl", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_24, "Grumpy bee", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_25, "Snowman", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_26, "Jellyfish", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_27, "Jalebi", OutfitGroup.ONESIES),
+            Outfit(R.drawable.poni_outfit_28, "Pahadi gulabi", OutfitGroup.DESI),
+            Outfit(R.drawable.poni_outfit_29, "Pahadi Garhwali", OutfitGroup.DESI),
+            Outfit(R.drawable.poni_outfit_30, "Pahadi Kumaoni", OutfitGroup.DESI),
+            Outfit(R.drawable.poni_outfit_31, "Marwari Sethani", OutfitGroup.DESI),
         ),
         backdrop = R.drawable.ic_launcher_poni_background,
     )

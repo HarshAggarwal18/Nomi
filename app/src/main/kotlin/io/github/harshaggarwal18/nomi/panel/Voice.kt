@@ -57,6 +57,9 @@ class Voice(private val context: Context) {
     private var recorder: android.media.MediaRecorder? = null
     private var recordFile: java.io.File? = null
     private var recordStart = 0L
+    /** When the voice note last heard you, and whether it has heard you at all. */
+    private var lastLoud = 0L
+    private var heardVoice = false
 
     private var recognizer: SpeechRecognizer? = null
     /** Which speech engine this round uses; on a real failure Nomi moves down the list once. */
@@ -137,6 +140,8 @@ class Voice(private val context: Context) {
             r.start()
             recorder = r
             recordStart = android.os.SystemClock.elapsedRealtime()
+            lastLoud = recordStart
+            heardVoice = false
             state = VoiceState.Listening
             tick()
         } catch (e: Exception) {
@@ -152,6 +157,17 @@ class Voice(private val context: Context) {
         elapsedMs = android.os.SystemClock.elapsedRealtime() - recordStart
         val amp = runCatching { r.maxAmplitude }.getOrDefault(0)
         level = kotlin.math.sqrt((amp / 32767f).coerceIn(0f, 1f))
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (level >= SPEAKING_LEVEL) {
+            lastLoud = now
+            heardVoice = true
+        }
+        // Stop by itself when you've finished talking, so a missed let-go can't leave it running.
+        val quietFor = now - lastLoud
+        if ((heardVoice && quietFor >= RECORD_QUIET_MS) || (!heardVoice && quietFor >= RECORD_NOTHING_MS)) {
+            stop()
+            return
+        }
         handler.postDelayed(::tick, 80)
     }
 
@@ -450,6 +466,12 @@ class Voice(private val context: Context) {
     private companion object {
         const val MAX_RECORDING_MS = 5 * 60_000
         const val MIN_RECORDING_MS = 600L
+        /** Loud enough to count as talking (0 to 1, see [level]). */
+        const val SPEAKING_LEVEL = 0.2f
+        /** A voice note ends after this much quiet once you've spoken… */
+        const val RECORD_QUIET_MS = 4_000L
+        /** …or after this long if you never said anything. */
+        const val RECORD_NOTHING_MS = 10_000L
         /** About ten seconds of saying nothing. */
         const val MAX_EMPTY_ROUNDS = 2
         /** Stop by itself after this long with no new words. */
