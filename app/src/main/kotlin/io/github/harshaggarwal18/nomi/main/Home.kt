@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.harshaggarwal18.nomi.core.Motion
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.selected
@@ -193,7 +195,8 @@ fun Home(access: Access, actions: AccessActions) {
             Gesture("Shake ${NomiArt.name}", "Quick note")
             Gesture("Push ${NomiArt.name} into the edge", "It peeks; tap to bring it back")
             Gesture("Drag ${NomiArt.name} to \u2715", "Hide it")
-            Gesture("Outfit \u203A Mine \u203A Add yours", "${NomiArt.name} wears your own picture; set its size")
+            Gesture("Outfit \u203A scroll the row", "Whatever stops in the middle is put on")
+            Gesture("Outfit \u203A Others \u203A Add yours", "${NomiArt.name} wears your own picture; set its size")
 
             GestureGroup("Add a thought")
             Gesture("Type, then send", "Saved at once")
@@ -471,9 +474,9 @@ internal fun BuddyPicker(selected: Avatar, onSelect: (Avatar) -> Unit) {
 }
 
 /**
- * The wardrobe: the buddy big in what it wears, shelves to pick from (Classics, Dress-up, Desi,
- * and Mine for pictures you add), and a grid of that shelf. One tap dresses; "Surprise me"
- * picks one at random. Your own pictures open a fitting screen to size and place them.
+ * The wardrobe: the buddy big in what it wears, two tabs (Classic, and Others with your own
+ * pictures and an Add tile), and a row to scroll through. The row snaps: the outfit that comes
+ * to rest in the middle is put on, so scrolling is trying things on. A tap does the same.
  */
 @Composable
 private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.compose.ui.unit.Dp, onSelect: (Int) -> Unit) {
@@ -483,16 +486,17 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.com
     val mine = remember(allMine, avatar) { allMine.filter { it.avatar == avatar } }
     val wornBuiltIn = set.outfits.firstOrNull { it.id == selected }
     val wornMine = mine.firstOrNull { it.id == selected }
-    val wornGroup = wornBuiltIn?.group ?: if (wornMine != null) OutfitGroup.MINE else null
-    val groups = remember(avatar) { OutfitGroup.entries.filter { g -> g == OutfitGroup.MINE || set.outfits.any { it.group == g } } }
-    var shelf by remember(avatar) { mutableStateOf(wornGroup ?: groups.first()) }
+    val wornTab = if (wornBuiltIn?.group == OutfitGroup.CLASSICS || selected == 0) OutfitGroup.CLASSICS else OutfitGroup.OTHERS
+    var tab by remember(avatar) { mutableStateOf(wornTab) }
     // The picture being fitted, and whether it was just added (Cancel then removes it).
     var fitting by remember { mutableStateOf<Pair<CustomOutfits.Item, Boolean>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val latestSelected by androidx.compose.runtime.rememberUpdatedState(selected)
     fun pick(n: Int) {
+        if (n == latestSelected) return
         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
         onSelect(n)
     }
@@ -506,17 +510,27 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.com
             val added = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { graph.outfits.add(uri, avatar) } }
             adding = false
             added.onSuccess {
-                shelf = OutfitGroup.MINE
+                tab = OutfitGroup.OTHERS
                 fitting = it to true
             }.onFailure { problem = (it as? CustomOutfits.Problem)?.message ?: "Couldn't add that picture. Try a PNG." }
         }
     }
     fun addPicture() {
-        if (mine.size + (allMine.size - mine.size) >= CustomOutfits.MAX_ITEMS) {
+        if (allMine.size >= CustomOutfits.MAX_ITEMS) {
             problem = "You have ${CustomOutfits.MAX_ITEMS} of your own already. Delete one to add another."
         } else {
             pickPicture.launch(arrayOf("image/*"))
         }
+    }
+
+    // What each tab holds, in order. Classic starts with no outfit; Others with Add, then yours.
+    val classics = remember(avatar) {
+        listOf(Choice.Plain(0, "No outfit", set.happy)) +
+            set.outfits.filter { it.group == OutfitGroup.CLASSICS }.map { Choice.Plain(it.id, it.name, it.picture) }
+    }
+    val others = remember(avatar, mine) {
+        listOf(Choice.Add) + mine.map { Choice.Yours(it) } +
+            set.outfits.filter { it.group != OutfitGroup.CLASSICS }.map { Choice.Plain(it.id, it.name, it.picture) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -534,7 +548,11 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.com
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(wornBuiltIn?.name ?: wornMine?.name ?: "No outfit", style = MaterialTheme.typography.titleMedium, color = Nomi.Cocoa)
                 Text(
-                    wornGroup?.title ?: "${set.outfits.size + mine.size} to try on",
+                    when {
+                        wornMine != null -> "Your own picture"
+                        wornBuiltIn != null -> wornBuiltIn.group.title
+                        else -> "Scroll to try one on"
+                    },
                     style = MaterialTheme.typography.bodySmall, color = Nomi.Muted,
                 )
                 // Wraps onto a second line rather than hiding a button off the edge.
@@ -547,7 +565,7 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.com
                         val choices = (set.outfits.map { it.id } + mine.map { it.id }).filter { it != selected }
                         if (choices.isNotEmpty()) {
                             val n = choices.random()
-                            shelf = set.outfits.firstOrNull { it.id == n }?.group ?: OutfitGroup.MINE
+                            tab = if (set.outfits.firstOrNull { it.id == n }?.group == OutfitGroup.CLASSICS) OutfitGroup.CLASSICS else OutfitGroup.OTHERS
                             pick(n)
                         }
                     }
@@ -555,68 +573,46 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.com
                 }
             }
         }
-        // Shelves.
+        // Two tabs.
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nomi.Mist).padding(4.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            groups.forEach { g ->
-                val on = g == shelf
-                val count = if (g == OutfitGroup.MINE) mine.size else set.outfits.count { it.group == g }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (on) Nomi.White else androidx.compose.ui.graphics.Color.Transparent)
-                        .selectable(selected = on, role = Role.Tab) { shelf = g }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(g.title, style = MaterialTheme.typography.labelMedium, color = if (on) Nomi.Cocoa else Nomi.Muted, maxLines = 1)
-                    Text("$count", style = MaterialTheme.typography.labelSmall, color = Nomi.Faded)
+            listOf(OutfitGroup.CLASSICS to set.outfits.count { it.group == OutfitGroup.CLASSICS }, OutfitGroup.OTHERS to others.size - 1)
+                .forEach { (g, count) ->
+                    val on = g == tab
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (on) Nomi.White else androidx.compose.ui.graphics.Color.Transparent)
+                            .selectable(selected = on, role = Role.Tab) { tab = g }
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(g.title, style = MaterialTheme.typography.labelLarge, color = if (on) Nomi.Cocoa else Nomi.Muted, maxLines = 1)
+                        Text("$count", style = MaterialTheme.typography.labelMedium, color = Nomi.Faded)
+                    }
                 }
-            }
         }
-        // The shelf: four to a row, each with its name. Mine starts with an Add tile.
-        androidx.compose.animation.AnimatedContent(targetState = shelf, label = "shelf") { g ->
-            val tiles: List<@Composable (Modifier) -> Unit> = if (g == OutfitGroup.MINE) {
-                listOf<@Composable (Modifier) -> Unit>({ m -> AddTile(adding, m) { addPicture() } }) +
-                    mine.map { item ->
-                        @Composable { m: Modifier ->
-                            OutfitTile(
-                                name = item.name, on = item.id == selected, modifier = m,
-                                onLongClick = { fitting = item to false },
-                                onClick = { pick(item.id) },
-                            ) { CustomPicture(item, 56.dp) }
-                        }
-                    }
-            } else {
-                set.outfits.filter { it.group == g }.map { outfit ->
-                    @Composable { m: Modifier ->
-                        OutfitTile(name = outfit.name, on = outfit.id == selected, modifier = m, onClick = { pick(outfit.id) }) {
-                            NomiPicture(outfit.picture, 56.dp)
-                        }
-                    }
-                }
-            }
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                tiles.chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { tile -> tile(Modifier.weight(1f)) }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-                if (g == OutfitGroup.MINE) {
-                    Text(
-                        if (mine.isEmpty()) "Add any picture and ${if (avatar == Avatar.PONI) "Poni" else "Nomi"} wears it as the floating buddy. A PNG with a see-through background looks best."
-                        else "Tap to wear. Hold one to change its size, name or delete it.",
-                        style = MaterialTheme.typography.bodySmall, color = Nomi.Muted,
-                    )
-                }
-            }
+        androidx.compose.animation.AnimatedContent(targetState = tab, label = "tab") { t ->
+            OutfitCarousel(
+                choices = if (t == OutfitGroup.CLASSICS) classics else others,
+                selected = selected,
+                adding = adding,
+                onWear = { pick(it) },
+                onAdd = { addPicture() },
+                onFit = { fitting = it to false },
+            )
         }
+        Text(
+            if (tab == OutfitGroup.CLASSICS) "Scroll: whatever stops in the middle is put on. Or tap one."
+            else if (mine.isEmpty()) "Add yours: any picture, and ${if (avatar == Avatar.PONI) "Poni" else "Nomi"} floats as it. A PNG with a see-through background looks best."
+            else "Scroll or tap to wear. Hold one of yours to change its size or name, or delete it.",
+            style = MaterialTheme.typography.bodySmall, color = Nomi.Muted,
+        )
         problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Nomi.Overdue) }
     }
 
@@ -642,6 +638,118 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.com
                 scope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.outfits.delete(item.id) }
             },
         )
+    }
+}
+
+/** One spot in the wardrobe row. */
+private sealed interface Choice {
+    val key: Any
+    data class Plain(val id: Int, val name: String, @androidx.annotation.DrawableRes val picture: Int) : Choice {
+        override val key get() = id
+    }
+    data class Yours(val item: CustomOutfits.Item) : Choice {
+        override val key get() = item.id
+    }
+    data object Add : Choice {
+        override val key get() = "add"
+    }
+}
+
+private val TILE_WIDTH = 88.dp
+
+/**
+ * The row of outfits. It snaps so one tile rests in the middle; tiles grow as they near it and
+ * shrink away from it, with a soft tick as each one passes. When your scroll comes to rest,
+ * the middle outfit is put on. Tapping a tile puts it on and slides it to the middle.
+ */
+@Composable
+private fun OutfitCarousel(
+    choices: List<Choice>,
+    selected: Int,
+    adding: Boolean,
+    onWear: (Int) -> Unit,
+    onAdd: () -> Unit,
+    onFit: (CustomOutfits.Item) -> Unit,
+) {
+    val start = choices.indexOfFirst { (it as? Choice.Plain)?.id == selected || (it as? Choice.Yours)?.item?.id == selected }
+        .takeIf { it >= 0 } ?: choices.indexOfFirst { it !is Choice.Add }.coerceAtLeast(0)
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = start)
+    val scope = rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val latestChoices by androidx.compose.runtime.rememberUpdatedState(choices)
+    val latestWear by androidx.compose.runtime.rememberUpdatedState(onWear)
+
+    fun middle(): Int? {
+        val info = state.layoutInfo
+        val centre = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+        return info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2f - centre) }?.index
+    }
+    // Put on from elsewhere (Surprise me, Take off): slide it to the middle.
+    androidx.compose.runtime.LaunchedEffect(selected) {
+        val i = latestChoices.indexOfFirst { (it as? Choice.Plain)?.id == selected || (it as? Choice.Yours)?.item?.id == selected }
+        if (i >= 0 && !state.isScrollInProgress && middle() != i) state.animateScrollToItem(i)
+    }
+
+    // A soft tick each time a new tile reaches the middle while scrolling.
+    androidx.compose.runtime.LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { if (state.isScrollInProgress) middle() else null }
+            .collect { if (it != null) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick) }
+    }
+    // When a scroll comes to rest, put on what's in the middle.
+    androidx.compose.runtime.LaunchedEffect(state) {
+        var wasScrolling = false
+        androidx.compose.runtime.snapshotFlow { state.isScrollInProgress }.collect { scrolling ->
+            if (wasScrolling && !scrolling) {
+                when (val c = middle()?.let { latestChoices.getOrNull(it) }) {
+                    is Choice.Plain -> latestWear(c.id)
+                    is Choice.Yours -> latestWear(c.item.id)
+                    else -> Unit // resting on Add does nothing
+                }
+            }
+            wasScrolling = scrolling
+        }
+    }
+
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val side = ((maxWidth - TILE_WIDTH) / 2).coerceAtLeast(0.dp)
+        androidx.compose.foundation.lazy.LazyRow(
+            state = state,
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().selectableGroup().testTag("outfit-row"),
+        ) {
+            items(choices.size, key = { choices[it].key }) { i ->
+                val choice = choices[i]
+                val near = Modifier.width(TILE_WIDTH).graphicsLayer {
+                    val info = state.layoutInfo
+                    val centre = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                    val item = info.visibleItemsInfo.firstOrNull { it.index == i }
+                    val distance = item?.let { kotlin.math.abs(it.offset + it.size / 2f - centre) } ?: Float.MAX_VALUE
+                    val t = (1f - distance / (size.width * 2.6f)).coerceIn(0f, 1f)
+                    val s = 0.8f + 0.2f * t
+                    scaleX = s
+                    scaleY = s
+                    alpha = 0.55f + 0.45f * t
+                }
+                fun slideHere() = scope.launch { state.animateScrollToItem(i) }
+                when (choice) {
+                    Choice.Add -> AddTile(adding, near) { onAdd() }
+                    is Choice.Plain -> OutfitTile(choice.name, on = choice.id == selected, modifier = near, onClick = {
+                        onWear(choice.id)
+                        slideHere()
+                    }) { NomiPicture(choice.picture, 64.dp) }
+                    is Choice.Yours -> OutfitTile(
+                        choice.item.name, on = choice.item.id == selected, modifier = near,
+                        onLongClick = { onFit(choice.item) },
+                        onClick = {
+                            onWear(choice.item.id)
+                            slideHere()
+                        },
+                    ) { CustomPicture(choice.item, 64.dp) }
+                }
+            }
+        }
     }
 }
 
@@ -674,7 +782,7 @@ private fun AddTile(busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
             .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
             if (busy) {
                 androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), color = Nomi.Caramel, strokeWidth = 3.dp)
             } else {
@@ -869,7 +977,7 @@ private fun OutfitTile(
             .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { picture() }
+        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) { picture() }
         Text(
             name, style = MaterialTheme.typography.labelSmall, color = Nomi.CocoaBody,
             maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, minLines = 2,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1 (2026-12-23)
+
+**Two tabs and a row you scroll to try on**
+- The wardrobe has two tabs: **Classic**, every one of the first outfits (all 12 for Nomi, all 8 for Poni, none removed), and **Others**, with *Add yours*, your own pictures, and the picked newer outfits.
+- Outfits sit in one row you scroll, as before 1.2, now bigger and with their names. The row snaps so one outfit rests in the middle, growing as it gets there, with a soft tick as each one passes. **Whatever comes to rest in the middle is put on**, so scrolling is trying things on. Tapping one does the same.
+- Classic starts with *No outfit*. *Surprise me* and *Take off* slide the row to what's worn.
+
 ## 1.3.0 (2026-12-23)
 
 **A smaller wardrobe**

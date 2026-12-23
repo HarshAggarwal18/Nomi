@@ -21,6 +21,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
@@ -363,19 +371,28 @@ class PanelTest {
         graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 20) }
         assertEquals(null, NomiArt.outfit)
         assertEquals(NomiArt.nomi.happy, NomiArt.portrait)
-        // A Desi outfit is worn: the wardrobe opens on that shelf.
-        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 33) }
+        // A Classic is worn: the wardrobe opens on Classic, the row resting on it.
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 4) }
         home()
-        // Its name shows big at the top and on its tile.
-        assertEquals(2, compose.onAllNodesWithText("Pahadi Garhwali").fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodesWithText("Pirate hat").fetchSemanticsNodes().size)
         compose.onNodeWithText("Surprise me").performScrollTo()
-        compose.onRoot().captureRoboImage("src/test/screenshots/32_wardrobe_desi.png")
-        compose.onNodeWithText("Dress-up").performClick()
-        compose.onNodeWithContentDescription("Kulhad chai").performScrollTo().performClick()
+        compose.onRoot().captureRoboImage("src/test/screenshots/32_wardrobe_classic.png")
+        // Others: tap Kulhad chai to wear it.
+        compose.onAllNodesWithText("Others").filterToOne(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        compose.onNodeWithTag("outfit-row").performScrollToNode(hasContentDescription("Kulhad chai"))
+        compose.onNodeWithContentDescription("Kulhad chai").performClick()
         compose.waitForIdle()
         assertEquals(32, graph.settings.current.outfit)
         compose.onNodeWithText("Surprise me").performScrollTo()
-        compose.onRoot().captureRoboImage("src/test/screenshots/33_wardrobe_dress_up.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/33_wardrobe_others.png")
+        // Scrolling on: whatever comes to rest in the middle is put on.
+        compose.onNodeWithTag("outfit-row").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertTrue("wore ${graph.settings.current.outfit}", graph.settings.current.outfit in listOf(33, 35))
+        // Take off: back to no outfit.
+        compose.onNodeWithText("Take off").performClick()
+        compose.waitForIdle()
+        assertEquals(0, graph.settings.current.outfit)
     }
 
     /**
@@ -464,7 +481,9 @@ class PanelTest {
         graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = item.id) }
         home()
         compose.onNodeWithText("Adjust size").assertExists()
-        compose.onNodeWithText("Add yours").performScrollTo()
+        compose.onNodeWithText("Your own picture").assertExists()
+        compose.onNodeWithText("Add yours").assertExists()
+        compose.onNodeWithTag("outfit-row").performScrollTo()
         compose.onRoot().captureRoboImage("src/test/screenshots/34_wardrobe_mine.png")
 
         compose.onNodeWithText("Adjust size").performScrollTo().performClick()

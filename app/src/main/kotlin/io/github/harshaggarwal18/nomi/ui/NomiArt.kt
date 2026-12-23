@@ -13,11 +13,13 @@ import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.core.RestingFace
 import io.github.harshaggarwal18.nomi.data.Avatar
 
-/** The shelves of the outfit picker. Mine holds pictures you added yourself. */
+/**
+ * The two tabs of the outfit picker: the first outfits each buddy had, and the rest. Pictures
+ * you add yourself are Mine, and sit on the Others tab.
+ */
 enum class OutfitGroup(val title: String) {
-    CLASSICS("Classics"),
-    DRESS_UP("Dress-up"),
-    DESI("Desi"),
+    CLASSICS("Classic"),
+    OTHERS("Others"),
     MINE("Mine"),
 }
 
@@ -167,11 +169,11 @@ object NomiArt {
             Outfit(10, R.drawable.boy_outfit_10, "Octopus hat"),
             Outfit(11, R.drawable.boy_outfit_11, "Traffic cone"),
             Outfit(12, R.drawable.boy_outfit_12, "UFO hat"),
-            Outfit(18, R.drawable.boy_outfit_18, "Rickshaw raja", OutfitGroup.DESI),
-            Outfit(29, R.drawable.boy_outfit_29, "Panda", OutfitGroup.DRESS_UP),
-            Outfit(32, R.drawable.boy_outfit_32, "Kulhad chai", OutfitGroup.DRESS_UP),
-            Outfit(33, R.drawable.boy_outfit_33, "Pahadi Garhwali", OutfitGroup.DESI),
-            Outfit(35, R.drawable.boy_outfit_35, "Marwari Seth", OutfitGroup.DESI),
+            Outfit(18, R.drawable.boy_outfit_18, "Rickshaw raja", OutfitGroup.OTHERS),
+            Outfit(29, R.drawable.boy_outfit_29, "Panda", OutfitGroup.OTHERS),
+            Outfit(32, R.drawable.boy_outfit_32, "Kulhad chai", OutfitGroup.OTHERS),
+            Outfit(33, R.drawable.boy_outfit_33, "Pahadi Garhwali", OutfitGroup.OTHERS),
+            Outfit(35, R.drawable.boy_outfit_35, "Marwari Seth", OutfitGroup.OTHERS),
         ),
         backdrop = R.drawable.ic_launcher_boy_background,
     )
@@ -232,16 +234,16 @@ object NomiArt {
             Outfit(6, R.drawable.poni_outfit_6, "Bunny ears"),
             Outfit(7, R.drawable.poni_outfit_7, "Pearl tiara"),
             Outfit(8, R.drawable.poni_outfit_8, "Angel halo"),
-            Outfit(15, R.drawable.poni_outfit_15, "Detective diva", OutfitGroup.DRESS_UP),
-            Outfit(19, R.drawable.poni_outfit_19, "Strawberry", OutfitGroup.DRESS_UP),
-            Outfit(21, R.drawable.poni_outfit_21, "Butterfly", OutfitGroup.DRESS_UP),
-            Outfit(24, R.drawable.poni_outfit_24, "Grumpy bee", OutfitGroup.DRESS_UP),
-            Outfit(25, R.drawable.poni_outfit_25, "Snowman", OutfitGroup.DRESS_UP),
-            Outfit(26, R.drawable.poni_outfit_26, "Jellyfish", OutfitGroup.DRESS_UP),
-            Outfit(27, R.drawable.poni_outfit_27, "Jalebi", OutfitGroup.DRESS_UP),
-            Outfit(28, R.drawable.poni_outfit_28, "Pahadi gulabi", OutfitGroup.DESI),
-            Outfit(30, R.drawable.poni_outfit_30, "Pahadi Kumaoni", OutfitGroup.DESI),
-            Outfit(31, R.drawable.poni_outfit_31, "Marwari Sethani", OutfitGroup.DESI),
+            Outfit(15, R.drawable.poni_outfit_15, "Detective diva", OutfitGroup.OTHERS),
+            Outfit(19, R.drawable.poni_outfit_19, "Strawberry", OutfitGroup.OTHERS),
+            Outfit(21, R.drawable.poni_outfit_21, "Butterfly", OutfitGroup.OTHERS),
+            Outfit(24, R.drawable.poni_outfit_24, "Grumpy bee", OutfitGroup.OTHERS),
+            Outfit(25, R.drawable.poni_outfit_25, "Snowman", OutfitGroup.OTHERS),
+            Outfit(26, R.drawable.poni_outfit_26, "Jellyfish", OutfitGroup.OTHERS),
+            Outfit(27, R.drawable.poni_outfit_27, "Jalebi", OutfitGroup.OTHERS),
+            Outfit(28, R.drawable.poni_outfit_28, "Pahadi gulabi", OutfitGroup.OTHERS),
+            Outfit(30, R.drawable.poni_outfit_30, "Pahadi Kumaoni", OutfitGroup.OTHERS),
+            Outfit(31, R.drawable.poni_outfit_31, "Marwari Sethani", OutfitGroup.OTHERS),
         ),
         backdrop = R.drawable.ic_launcher_poni_background,
     )
