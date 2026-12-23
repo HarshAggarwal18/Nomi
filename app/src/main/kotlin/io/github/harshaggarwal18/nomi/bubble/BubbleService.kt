@@ -111,7 +111,7 @@ class BubbleService : Service() {
     private var dockedAtDown = 0
     /** Peeking further out, because something is due. */
     private var peekWide = false
-    private var shownLook: Pair<Avatar, Int>? = null
+    private var shownLook: Triple<Avatar, Int, NomiArt.CustomLook?>? = null
 
     private val holdCheck = Runnable { handle(classifier.onHoldTimer(SystemClock.uptimeMillis())) }
 
@@ -228,7 +228,7 @@ class BubbleService : Service() {
     private fun observe() {
         val graph = graph
         scope.launch {
-            combine(graph.repo.live, graph.settings.state, dueReminders) { thoughts, settings, due -> Triple(thoughts, settings, due) }
+            combine(graph.repo.live, graph.settings.state, dueReminders, graph.customLook) { thoughts, settings, due, _ -> Triple(thoughts, settings, due) }
                 .collect { (thoughts, settings, due) -> render(thoughts, settings, due) }
         }
         scope.launch {
@@ -276,9 +276,10 @@ class BubbleService : Service() {
         val now = LocalDateTime.now()
         view.setShadow(settings.bubbleShadow)
         view.setBackdrop(if (settings.bubbleBackdrop) NomiArt.art.backdrop else null)
-        if (settings.avatar to settings.outfit != shownLook) {
+        val look = Triple(settings.avatar, settings.outfit, graph.customLook.value)
+        if (look != shownLook) {
             // A new buddy or outfit has its own picture at the edge.
-            shownLook = settings.avatar to settings.outfit
+            shownLook = look
             if (docked != 0) applyDock()
         }
         val newSize = dp(settings.bubbleSize.dp)

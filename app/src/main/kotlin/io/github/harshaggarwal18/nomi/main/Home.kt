@@ -48,6 +48,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.harshaggarwal18.nomi.core.Motion
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.asImageBitmap
+import io.github.harshaggarwal18.nomi.core.OutfitFit
+import io.github.harshaggarwal18.nomi.data.CustomOutfits
+import io.github.harshaggarwal18.nomi.ui.OutfitGroup
 import io.github.harshaggarwal18.nomi.data.AppIcon
 import io.github.harshaggarwal18.nomi.data.Avatar
 import io.github.harshaggarwal18.nomi.data.BubbleSize
@@ -138,7 +146,7 @@ fun Home(access: Access, actions: AccessActions) {
             }
             val outfits = NomiArt.set(settings.avatar).outfits
             if (outfits.isNotEmpty()) {
-                OutfitPicker(settings.avatar, settings.outfit) { n -> graph.settings.update { it.copy(outfit = n) } }
+                OutfitPicker(settings.avatar, settings.outfit, settings.bubbleSize.dp.dp) { n -> graph.settings.update { it.copy(outfit = n) } }
             }
             Setting(
                 "App icon",
@@ -185,6 +193,7 @@ fun Home(access: Access, actions: AccessActions) {
             Gesture("Shake ${NomiArt.name}", "Quick note")
             Gesture("Push ${NomiArt.name} into the edge", "It peeks; tap to bring it back")
             Gesture("Drag ${NomiArt.name} to \u2715", "Hide it")
+            Gesture("Outfit \u203A Mine \u203A Add yours", "${NomiArt.name} wears your own picture; set its size")
 
             GestureGroup("Add a thought")
             Gesture("Type, then send", "Saved at once")
@@ -462,19 +471,52 @@ internal fun BuddyPicker(selected: Avatar, onSelect: (Avatar) -> Unit) {
 }
 
 /**
- * The wardrobe: the buddy big in what it wears, shelves to pick from (Classics, Dress-up,
- * Onesies, Desi), and a grid of that shelf. One tap dresses; "Surprise me" picks one at random.
+ * The wardrobe: the buddy big in what it wears, shelves to pick from (Classics, Dress-up, Desi,
+ * and Mine for pictures you add), and a grid of that shelf. One tap dresses; "Surprise me"
+ * picks one at random. Your own pictures open a fitting screen to size and place them.
  */
 @Composable
-private fun OutfitPicker(avatar: Avatar, selected: Int, onSelect: (Int) -> Unit) {
+private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.compose.ui.unit.Dp, onSelect: (Int) -> Unit) {
+    val graph = LocalContext.current.graph
     val set = NomiArt.set(avatar)
-    val worn = set.outfits.getOrNull(selected - 1)
-    val groups = remember(avatar) { io.github.harshaggarwal18.nomi.ui.OutfitGroup.entries.filter { g -> set.outfits.any { it.group == g } } }
-    var shelf by remember(avatar) { mutableStateOf(worn?.group ?: groups.first()) }
+    val allMine by graph.outfits.all.collectAsState()
+    val mine = remember(allMine, avatar) { allMine.filter { it.avatar == avatar } }
+    val wornBuiltIn = set.outfits.firstOrNull { it.id == selected }
+    val wornMine = mine.firstOrNull { it.id == selected }
+    val wornGroup = wornBuiltIn?.group ?: if (wornMine != null) OutfitGroup.MINE else null
+    val groups = remember(avatar) { OutfitGroup.entries.filter { g -> g == OutfitGroup.MINE || set.outfits.any { it.group == g } } }
+    var shelf by remember(avatar) { mutableStateOf(wornGroup ?: groups.first()) }
+    // The picture being fitted, and whether it was just added (Cancel then removes it).
+    var fitting by remember { mutableStateOf<Pair<CustomOutfits.Item, Boolean>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun pick(n: Int) {
         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
         onSelect(n)
+    }
+    val pickPicture = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        adding = true
+        problem = null
+        scope.launch {
+            val added = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { graph.outfits.add(uri, avatar) } }
+            adding = false
+            added.onSuccess {
+                shelf = OutfitGroup.MINE
+                fitting = it to true
+            }.onFailure { problem = (it as? CustomOutfits.Problem)?.message ?: "Couldn't add that picture. Try a PNG." }
+        }
+    }
+    fun addPicture() {
+        if (mine.size + (allMine.size - mine.size) >= CustomOutfits.MAX_ITEMS) {
+            problem = "You have ${CustomOutfits.MAX_ITEMS} of your own already. Delete one to add another."
+        } else {
+            pickPicture.launch(arrayOf("image/*"))
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -485,23 +527,31 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, onSelect: (Int) -> Unit)
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            androidx.compose.animation.Crossfade(targetState = worn?.picture ?: set.happy, label = "outfit") { pic ->
-                NomiPicture(pic, 96.dp)
+            androidx.compose.animation.Crossfade(targetState = selected, label = "outfit") { n ->
+                val m = mine.firstOrNull { it.id == n }
+                if (m != null) CustomPicture(m, 96.dp) else NomiPicture(set.outfits.firstOrNull { it.id == n }?.picture ?: set.happy, 96.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(worn?.name ?: "No outfit", style = MaterialTheme.typography.titleMedium, color = Nomi.Cocoa)
+                Text(wornBuiltIn?.name ?: wornMine?.name ?: "No outfit", style = MaterialTheme.typography.titleMedium, color = Nomi.Cocoa)
                 Text(
-                    if (worn != null) worn.group.title else "${set.outfits.size} to try on",
+                    wornGroup?.title ?: "${set.outfits.size + mine.size} to try on",
                     style = MaterialTheme.typography.bodySmall, color = Nomi.Muted,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Wraps onto a second line rather than hiding a button off the edge.
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (wornMine != null) WardrobeChip("Adjust size") { fitting = wornMine to false }
                     WardrobeChip("Surprise me") {
-                        val choices = set.outfits.indices.map { it + 1 }.filter { it != selected }
-                        val n = choices.random()
-                        set.outfits.getOrNull(n - 1)?.let { shelf = it.group }
-                        pick(n)
+                        val choices = (set.outfits.map { it.id } + mine.map { it.id }).filter { it != selected }
+                        if (choices.isNotEmpty()) {
+                            val n = choices.random()
+                            shelf = set.outfits.firstOrNull { it.id == n }?.group ?: OutfitGroup.MINE
+                            pick(n)
+                        }
                     }
-                    if (worn != null) WardrobeChip("Take off") { pick(0) }
+                    if (selected != 0) WardrobeChip("Take off") { pick(0) }
                 }
             }
         }
@@ -512,7 +562,7 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, onSelect: (Int) -> Unit)
         ) {
             groups.forEach { g ->
                 val on = g == shelf
-                val count = set.outfits.count { it.group == g }
+                val count = if (g == OutfitGroup.MINE) mine.size else set.outfits.count { it.group == g }
                 Column(
                     Modifier
                         .weight(1f)
@@ -529,21 +579,246 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, onSelect: (Int) -> Unit)
                 }
             }
         }
-        // The shelf: four to a row, each with its name.
-        val onShelf = set.outfits.withIndex().filter { it.value.group == shelf }
+        // The shelf: four to a row, each with its name. Mine starts with an Add tile.
         androidx.compose.animation.AnimatedContent(targetState = shelf, label = "shelf") { g ->
-            val items = set.outfits.withIndex().filter { it.value.group == g }
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { (i, outfit) -> OutfitTile(outfit, on = i + 1 == selected, Modifier.weight(1f)) { pick(i + 1) } }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            val tiles: List<@Composable (Modifier) -> Unit> = if (g == OutfitGroup.MINE) {
+                listOf<@Composable (Modifier) -> Unit>({ m -> AddTile(adding, m) { addPicture() } }) +
+                    mine.map { item ->
+                        @Composable { m: Modifier ->
+                            OutfitTile(
+                                name = item.name, on = item.id == selected, modifier = m,
+                                onLongClick = { fitting = item to false },
+                                onClick = { pick(item.id) },
+                            ) { CustomPicture(item, 56.dp) }
+                        }
+                    }
+            } else {
+                set.outfits.filter { it.group == g }.map { outfit ->
+                    @Composable { m: Modifier ->
+                        OutfitTile(name = outfit.name, on = outfit.id == selected, modifier = m, onClick = { pick(outfit.id) }) {
+                            NomiPicture(outfit.picture, 56.dp)
+                        }
                     }
                 }
             }
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                tiles.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { tile -> tile(Modifier.weight(1f)) }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                if (g == OutfitGroup.MINE) {
+                    Text(
+                        if (mine.isEmpty()) "Add any picture and ${if (avatar == Avatar.PONI) "Poni" else "Nomi"} wears it as the floating buddy. A PNG with a see-through background looks best."
+                        else "Tap to wear. Hold one to change its size, name or delete it.",
+                        style = MaterialTheme.typography.bodySmall, color = Nomi.Muted,
+                    )
+                }
+            }
         }
-        if (onShelf.isEmpty()) Text("Nothing here yet.", style = MaterialTheme.typography.bodySmall)
+        problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Nomi.Overdue) }
     }
+
+    fitting?.let { (item, isNew) ->
+        OutfitFitter(
+            start = item,
+            isNew = isNew,
+            bubbleSize = bubbleSize,
+            onSave = { fitted ->
+                fitting = null
+                scope.launch {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { graph.outfits.update(fitted) }
+                    pick(fitted.id)
+                }
+            },
+            onCancel = {
+                fitting = null
+                if (isNew) scope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.outfits.delete(item.id) }
+            },
+            onDelete = {
+                fitting = null
+                if (selected == item.id) onSelect(0)
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.outfits.delete(item.id) }
+            },
+        )
+    }
+}
+
+/** One of your own outfits, drawn as the floating buddy shows it. */
+@Composable
+private fun CustomPicture(item: CustomOutfits.Item, size: androidx.compose.ui.unit.Dp) {
+    val graph = LocalContext.current.graph
+    val image by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            graph.outfits.rendered(item, if (size > 64.dp) CustomOutfits.RENDER_PX else TILE_PX)?.let {
+                it.asImageBitmap()
+            }
+        }
+    }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        image?.let { androidx.compose.foundation.Image(it, contentDescription = null, modifier = Modifier.size(size)) }
+    }
+}
+
+private const val TILE_PX = 192
+
+@Composable
+private fun AddTile(busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Nomi.White)
+            .border(1.5.dp, Nomi.Caramel, RoundedCornerShape(16.dp))
+            .clickable(enabled = !busy, role = Role.Button, onClickLabel = "Add a picture of your own", onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+            if (busy) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), color = Nomi.Caramel, strokeWidth = 3.dp)
+            } else {
+                Text("+", style = MaterialTheme.typography.headlineMedium, color = Nomi.Caramel, fontWeight = FontWeight.Black)
+            }
+        }
+        Text(
+            if (busy) "Adding…" else "Add yours", style = MaterialTheme.typography.labelSmall, color = Nomi.CocoaBody,
+            maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, minLines = 2,
+        )
+    }
+}
+
+/**
+ * Fitting your own picture: a big square to pinch and drag it in, the bubble at its real size,
+ * a size slider with +/- steps, a name, and Delete for ones already added.
+ */
+@Composable
+private fun OutfitFitter(
+    start: CustomOutfits.Item,
+    isNew: Boolean,
+    bubbleSize: androidx.compose.ui.unit.Dp,
+    onSave: (CustomOutfits.Item) -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val graph = LocalContext.current.graph
+    val source by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, start.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            graph.outfits.picture(start.id)?.asImageBitmap()
+        }
+    }
+    var scale by remember(start.id) { mutableStateOf(start.scale) }
+    var dx by remember(start.id) { mutableStateOf(start.dx) }
+    var dy by remember(start.id) { mutableStateOf(start.dy) }
+    var name by remember(start.id) { mutableStateOf(start.name) }
+    var sureDelete by remember(start.id) { mutableStateOf(false) }
+    val percent = (scale * 100).let { kotlin.math.round(it).toInt() }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onCancel,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier
+                .padding(16.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Nomi.White)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                if (isNew) "Fit your picture" else "Adjust ${start.name}",
+                style = MaterialTheme.typography.titleLarge, color = Nomi.Cocoa,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text("Pinch or use the slider to size it. Drag it to move.", style = MaterialTheme.typography.bodySmall, color = Nomi.Muted)
+            // The bubble's square, big: what's outside it is cut off on screen.
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+            ) {
+                Box(
+                    Modifier
+                        .size(200.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Nomi.Sky)
+                        .border(1.dp, Nomi.Line, RoundedCornerShape(16.dp))
+                        .pointerInput(start.id) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = OutfitFit.scale(scale * zoom)
+                                dx = OutfitFit.shift(dx + pan.x / size.width)
+                                dy = OutfitFit.shift(dy + pan.y / size.height)
+                            }
+                        }
+                        .semantics { contentDescription = "Your picture at $percent percent. Drag to move, pinch to resize." },
+                ) {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { source?.let { drawPlaced(it, scale, dx, dy) } }
+                }
+                // The floating buddy at the size it really is on your screen.
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.size(bubbleSize)) {
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { source?.let { drawPlaced(it, scale, dx, dy) } }
+                    }
+                    Text("Real size", style = MaterialTheme.typography.labelSmall, color = Nomi.Faded)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Size", style = MaterialTheme.typography.labelLarge, color = Nomi.Cocoa)
+                Text("$percent%", style = MaterialTheme.typography.labelLarge, color = Nomi.Muted, modifier = Modifier.weight(1f))
+                WardrobeChip("− Smaller") { scale = OutfitFit.scale(scale - 0.05f) }
+                WardrobeChip("+ Bigger") { scale = OutfitFit.scale(scale + 0.05f) }
+            }
+            androidx.compose.material3.Slider(
+                value = scale,
+                onValueChange = { scale = OutfitFit.scale(it) },
+                valueRange = OutfitFit.MIN_SCALE..OutfitFit.MAX_SCALE,
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = Nomi.Caramel, activeTrackColor = Nomi.Caramel, inactiveTrackColor = Nomi.Line,
+                ),
+                modifier = Modifier.semantics { contentDescription = "Size" },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WardrobeChip("Centre it") { dx = 0f; dy = 0f }
+                WardrobeChip("Reset") { scale = 1f; dx = 0f; dy = 0f }
+            }
+            androidx.compose.material3.OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(24) },
+                label = { Text("Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!isNew) {
+                    TextButton(onClick = { if (sureDelete) onDelete() else sureDelete = true }) {
+                        Text(if (sureDelete) "Tap again to delete" else "Delete", color = Nomi.Overdue)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onCancel) { Text("Cancel", color = Nomi.Cocoa) }
+                ClayButton(if (isNew) "Wear it" else "Save", onClick = { onSave(start.copy(name = name, scale = scale, dx = dx, dy = dy)) })
+            }
+        }
+    }
+}
+
+/** Draws [image] where [OutfitFit] places it in this square. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlaced(
+    image: androidx.compose.ui.graphics.ImageBitmap,
+    scale: Float,
+    dx: Float,
+    dy: Float,
+) {
+    val b = OutfitFit.place(image.width, image.height, size.minDimension, scale, dx, dy)
+    drawImage(
+        image,
+        dstOffset = androidx.compose.ui.unit.IntOffset(kotlin.math.round(b.left).toInt(), kotlin.math.round(b.top).toInt()),
+        dstSize = androidx.compose.ui.unit.IntSize(kotlin.math.round(b.width).toInt().coerceAtLeast(1), kotlin.math.round(b.height).toInt().coerceAtLeast(1)),
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+    )
 }
 
 @Composable
@@ -560,8 +835,16 @@ private fun WardrobeChip(text: String, onClick: () -> Unit) {
     ) { Text(text, style = MaterialTheme.typography.labelMedium, color = Nomi.Cocoa) }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun OutfitTile(outfit: io.github.harshaggarwal18.nomi.ui.Outfit, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun OutfitTile(
+    name: String,
+    on: Boolean,
+    modifier: Modifier,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+    picture: @Composable () -> Unit,
+) {
     val grow by androidx.compose.animation.core.animateFloatAsState(
         if (on) 1.03f else 1f,
         androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
@@ -573,14 +856,22 @@ private fun OutfitTile(outfit: io.github.harshaggarwal18.nomi.ui.Outfit, on: Boo
             .clip(RoundedCornerShape(16.dp))
             .background(if (on) Nomi.Sky else Nomi.Mist)
             .border(if (on) 2.5.dp else 1.dp, if (on) Nomi.Cocoa else Nomi.Line, RoundedCornerShape(16.dp))
-            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
-            .semantics { contentDescription = outfit.name }
+            .combinedClickable(
+                role = Role.RadioButton,
+                onLongClickLabel = if (onLongClick != null) "Change size, name or delete" else null,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = name
+                selected = on
+            }
             .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        NomiPicture(outfit.picture, 56.dp)
+        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { picture() }
         Text(
-            outfit.name, style = MaterialTheme.typography.labelSmall, color = Nomi.CocoaBody,
+            name, style = MaterialTheme.typography.labelSmall, color = Nomi.CocoaBody,
             maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, minLines = 2,
         )
     }

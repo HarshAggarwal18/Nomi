@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 (2026-12-23)
+
+**A smaller wardrobe**
+- Kept: every Classic, plus the newer outfits picked out for it. Nomi has 17 (12 Classics, Panda, Kulhad chai, Rickshaw raja, Pahadi Garhwali, Marwari Seth), Poni 18 (8 Classics, Detective diva, Strawberry, Butterfly, Grumpy bee, Snowman, Jellyfish, Jalebi, Pahadi gulabi, Pahadi Kumaoni, Marwari Sethani).
+- Three shelves: Classics, Dress-up (costumes and onesies together) and Desi.
+- Outfits are now saved by a fixed number, not their place in the list. An outfit you wore that was removed goes back to no outfit.
+
+**Your own pictures as outfits**
+- A fourth shelf, **Mine**, for Nomi and Poni each. *Add yours* picks any image from the phone; Nomi trims its empty edges and keeps a copy.
+- **Fit it:** a big square to pinch (size) and drag (place) it in, the bubble at its real size beside it, a size slider from 40% to 160% with *Smaller* and *Bigger* steps, *Centre it*, *Reset* and a name.
+- The floating buddy, the list's big buddy and the app all wear it. Tap a picture to wear it, *Adjust size* while you wear it, or hold one to change or delete it.
+- Your pictures are stored encrypted on the phone, up to 40. They aren't part of backups.
+
 ## 1.2.0 (2026-12-22)
 
 **A wardrobe of 66 outfits**

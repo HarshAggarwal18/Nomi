@@ -64,6 +64,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.delay
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,6 +125,7 @@ class PanelTest {
 
     @After
     fun tearDown() {
+        graph.outfits.all.value.forEach { graph.outfits.delete(it.id) }
         graph.settings.update { it.copy(backupFolder = null, backupFile = null, moneyLocked = false, avatar = Avatar.CLASSIC, outfit = 0, bubbleBackdrop = false, googleAccount = null) }
     }
 
@@ -334,32 +337,154 @@ class PanelTest {
         assertEquals(NomiArt.poni.happy, NomiArt.portrait)
     }
 
-    /** All 66 outfits: the old ones keep their numbers, and every shelf has outfits for both buddies. */
+    /**
+     * The wardrobe keeps every Classic plus the newer outfits picked out for it. Outfits are saved
+     * by a fixed number, so removing some never changes what a buddy is wearing.
+     */
     @Test
     fun wardrobeHasEveryOutfitOnItsShelf() {
-        assertEquals(35, NomiArt.nomi.outfits.size)
-        assertEquals(31, NomiArt.poni.outfits.size)
+        assertEquals(17, NomiArt.nomi.outfits.size)
+        assertEquals(18, NomiArt.poni.outfits.size)
+        assertEquals((1..12).toList() + listOf(18, 29, 32, 33, 35), NomiArt.nomi.outfits.map { it.id })
+        assertEquals((1..8).toList() + listOf(15, 19, 21, 24, 25, 26, 27, 28, 30, 31), NomiArt.poni.outfits.map { it.id })
         // Saved outfit numbers still mean the same outfit.
-        assertEquals("UFO hat", NomiArt.nomi.outfits[11].name)
-        assertEquals("Angel halo", NomiArt.poni.outfits[7].name)
+        assertEquals("UFO hat", NomiArt.nomi.outfits.first { it.id == 12 }.name)
+        assertEquals("Angel halo", NomiArt.poni.outfits.first { it.id == 8 }.name)
+        assertEquals("Kulhad chai", NomiArt.nomi.outfits.first { it.id == 32 }.name)
+        assertEquals("Pahadi gulabi", NomiArt.poni.outfits.first { it.id == 28 }.name)
         for (set in listOf(NomiArt.nomi, NomiArt.poni)) {
-            for (g in io.github.harshaggarwal18.nomi.ui.OutfitGroup.entries) assertTrue(set.outfits.any { it.group == g })
+            for (g in io.github.harshaggarwal18.nomi.ui.OutfitGroup.entries - io.github.harshaggarwal18.nomi.ui.OutfitGroup.MINE) {
+                assertTrue(g.name, set.outfits.any { it.group == g })
+            }
             assertEquals(set.outfits.size, set.outfits.map { it.picture }.toSet().size)
+            assertTrue(set.outfits.none { it.group == io.github.harshaggarwal18.nomi.ui.OutfitGroup.MINE })
         }
+        // A removed outfit number means no outfit, not a crash.
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 20) }
+        assertEquals(null, NomiArt.outfit)
+        assertEquals(NomiArt.nomi.happy, NomiArt.portrait)
         // A Desi outfit is worn: the wardrobe opens on that shelf.
         graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = 33) }
-        compose.setContent {
-            NomiTheme { Home(Access(overlay = true, notifications = true, exactAlarms = true, batteryFree = true), AccessActions({}, {}, {}, {}, {}, {}, {}, {}, {})) }
-        }
-        compose.onNodeWithText("Pahadi Kumaoni").assertExists()
+        home()
+        // Its name shows big at the top and on its tile.
+        assertEquals(2, compose.onAllNodesWithText("Pahadi Garhwali").fetchSemanticsNodes().size)
         compose.onNodeWithText("Surprise me").performScrollTo()
         compose.onRoot().captureRoboImage("src/test/screenshots/32_wardrobe_desi.png")
-        compose.onNodeWithText("Onesies").performClick()
+        compose.onNodeWithText("Dress-up").performClick()
         compose.onNodeWithContentDescription("Kulhad chai").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(32, graph.settings.current.outfit)
         compose.onNodeWithText("Surprise me").performScrollTo()
-        compose.onRoot().captureRoboImage("src/test/screenshots/33_wardrobe_onesies.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/33_wardrobe_dress_up.png")
+    }
+
+    /**
+     * A picture of your own: trimmed of its empty edges, stored encrypted, worn by the floating
+     * buddy (only the buddy it was added for), resized, and deleted.
+     */
+    @Test
+    fun customOutfitIsAddedWornResizedAndDeleted() = runBlocking {
+        val outfits = graph.outfits
+        // 300 x 240 with a 100 x 60 block in it: the rest is see-through.
+        val picture = android.graphics.Bitmap.createBitmap(300, 240, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(picture).drawRect(50f, 40f, 150f, 100f, android.graphics.Paint().apply { color = 0xFFE0457B.toInt() })
+        val item = withContext(Dispatchers.IO) { outfits.add(picture, Avatar.NOMI, "Spider cape") }
+        assertTrue(item.id >= NomiArt.CUSTOM_FIRST)
+        val kept = outfits.picture(item.id)!!
+        assertEquals(100, kept.width)
+        assertEquals(60, kept.height)
+        // Encrypted on disk: not a readable PNG.
+        val file = java.io.File(app.filesDir, "outfits/${item.id}.png.nomi")
+        assertTrue(file.exists())
+        assertFalse(file.readBytes().copyOfRange(1, 4).contentEquals("PNG".toByteArray()))
+
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = item.id) }
+        assertEquals("Spider cape", NomiArt.outfit?.name)
+        assertEquals(NomiArt.CUSTOM, NomiArt.portrait)
+        io.github.harshaggarwal18.nomi.core.RestingFace.entries.forEach { assertEquals(it.name, NomiArt.CUSTOM, NomiArt.resting(it)) }
+        val before = NomiArt.customPicture!!
+        assertEquals(io.github.harshaggarwal18.nomi.data.CustomOutfits.RENDER_PX, before.width)
+
+        // Bigger: the worn picture is redrawn for the bubble.
+        withContext(Dispatchers.IO) { outfits.update(item.copy(scale = 1.5f, dx = 0.1f)) }
+        withTimeout(5_000) { while (graph.customLook.value?.picture === before) delay(10) }
+        assertTrue(NomiArt.customPicture !== before)
+        // Saved, encrypted, and read back by a fresh copy of the store.
+        val again = io.github.harshaggarwal18.nomi.data.CustomOutfits(app, graph.vault).find(item.id)!!
+        assertEquals(1.5f, again.scale, 0.001f)
+        assertEquals(0.1f, again.dx, 0.001f)
+        // Sizes are kept within limits.
+        withContext(Dispatchers.IO) { outfits.update(item.copy(scale = 9f)) }
+        assertEquals(io.github.harshaggarwal18.nomi.core.OutfitFit.MAX_SCALE, outfits.find(item.id)!!.scale, 0.001f)
+
+        // Nomi's own outfit is not Poni's.
+        graph.settings.update { it.copy(avatar = Avatar.PONI, outfit = item.id) }
+        assertEquals(null, NomiArt.outfit)
+        assertEquals(NomiArt.poni.happy, NomiArt.portrait)
+
+        // A file picked from the phone: read, trimmed and named "My outfit" when its name says nothing.
+        val png = java.io.File(app.cacheDir, "IMG_0042.png")
+        png.outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        val fromFile = withContext(Dispatchers.IO) { outfits.add(android.net.Uri.fromFile(png), Avatar.PONI) }
+        assertEquals(Avatar.PONI, fromFile.avatar)
+        assertEquals(100, outfits.picture(fromFile.id)!!.width)
+
+        // Not a picture: a clear message, nothing added.
+        val text = java.io.File(app.cacheDir, "notes.png").apply { writeText("not a picture") }
+        val count = outfits.all.value.size
+        val problem = runCatching { withContext(Dispatchers.IO) { outfits.add(android.net.Uri.fromFile(text), Avatar.NOMI) } }.exceptionOrNull()
+        assertTrue(problem is io.github.harshaggarwal18.nomi.data.CustomOutfits.Problem)
+        assertEquals(count, outfits.all.value.size)
+
+        withContext(Dispatchers.IO) {
+            outfits.delete(item.id)
+            outfits.delete(fromFile.id)
+        }
+        assertEquals(null, outfits.find(item.id))
+        assertFalse(file.exists())
+        assertEquals(null, outfits.look(Avatar.NOMI, item.id))
+    }
+
+    /** The Mine shelf, and fitting a picture: + makes it bigger, and Save keeps the new size. */
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    @Test
+    fun mineShelfAndFitting() {
+        val star = android.graphics.Bitmap.createBitmap(240, 240, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(star).apply {
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0xFFFFC93C.toInt()
+            drawCircle(120f, 130f, 90f, paint)
+            paint.color = 0xFF2B1A0E.toInt()
+            drawCircle(90f, 120f, 10f, paint)
+            drawCircle(150f, 120f, 10f, paint)
+            paint.color = 0xFF2E8A55.toInt()
+            drawRect(60f, 20f, 180f, 50f, paint)
+        }
+        val item = runBlocking(Dispatchers.IO) { graph.outfits.add(star, Avatar.NOMI, "Sunny cap") }
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = item.id) }
+        home()
+        compose.onNodeWithText("Adjust size").assertExists()
+        compose.onNodeWithText("Add yours").performScrollTo()
+        compose.onRoot().captureRoboImage("src/test/screenshots/34_wardrobe_mine.png")
+
+        compose.onNodeWithText("Adjust size").performScrollTo().performClick()
+        compose.onNodeWithText("100%").assertExists()
+        compose.onNodeWithText("+ Bigger").performClick()
+        compose.onNodeWithText("+ Bigger").performClick()
+        compose.onNodeWithText("110%").assertExists()
+        com.github.takahirom.roborazzi.captureScreenRoboImage("src/test/screenshots/35_outfit_fitter.png")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        runBlocking { withTimeout(5_000) { while (graph.outfits.find(item.id)!!.scale < 1.09f) delay(10) } }
+        assertEquals(1.1f, graph.outfits.find(item.id)!!.scale, 0.001f)
+        assertEquals(item.id, graph.settings.current.outfit)
+        runBlocking(Dispatchers.IO) { graph.outfits.delete(item.id) }
+    }
+
+    private fun home() {
+        compose.setContent {
+            NomiTheme { Home(Access(overlay = true, notifications = true, exactAlarms = true, batteryFree = true), AccessActions({}, {}, {}, {}, {}, {}, {}, {}, {})) }
+        }
     }
 
     /**

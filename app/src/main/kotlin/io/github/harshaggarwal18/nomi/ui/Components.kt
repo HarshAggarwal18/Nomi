@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,11 +52,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** One of Nomi's pictures. Decorative unless a description is given. */
+/**
+ * One of Nomi's pictures. Decorative unless a description is given.
+ * [NomiArt.CUSTOM] draws the picture of your own being worn.
+ */
 @Composable
 fun NomiPicture(@DrawableRes res: Int, size: Dp, modifier: Modifier = Modifier, description: String? = null) {
+    if (res == NomiArt.CUSTOM) {
+        val custom = NomiArt.customPicture
+        if (custom != null) {
+            val image = androidx.compose.runtime.remember(custom) { custom.asImageBitmap() }
+            Image(bitmap = image, contentDescription = description, modifier = modifier.size(size))
+            return
+        }
+    }
     Image(
-        painter = painterResource(res),
+        painter = painterResource(if (res == NomiArt.CUSTOM) NomiArt.faceHappy else res),
         contentDescription = description,
         modifier = modifier.size(size),
     )

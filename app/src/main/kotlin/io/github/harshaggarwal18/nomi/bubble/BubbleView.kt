@@ -87,7 +87,17 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
         clipChildren = false
         isFocusable = true
         contentDescription = "Nomi. Tap for your list."
-        face.setImageResource(restingRes)
+        face.art(restingRes)
+    }
+
+    /** Shows a picture by its resource number; [NomiArt.CUSTOM] is the picture of your own. */
+    private fun ImageView.art(@DrawableRes res: Int) {
+        if (res == NomiArt.CUSTOM) {
+            val custom = NomiArt.customPicture
+            if (custom != null) setImageBitmap(custom) else setImageResource(NomiArt.faceHappy)
+        } else {
+            setImageResource(res)
+        }
     }
 
     /**
@@ -250,7 +260,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
 
     private fun playStill(moment: Moment) {
         mirror(momentMirrored)
-        face.setImageResource(NomiArt.still(moment))
+        face.art(NomiArt.still(moment))
         postDelayed(finishRunnable, 1_200)
     }
 
@@ -263,7 +273,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
         playing = true
         holding = res
         mirror(false)
-        face.setImageResource(res)
+        face.art(res)
     }
 
     fun clearHold() {
@@ -341,7 +351,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
 
     private fun showStill(@DrawableRes res: Int) {
         mirror(peekArt != null && restMirrored)
-        face.setImageResource(peekArt ?: res)
+        face.art(peekArt ?: res)
     }
 
     private fun stopAnimation() {

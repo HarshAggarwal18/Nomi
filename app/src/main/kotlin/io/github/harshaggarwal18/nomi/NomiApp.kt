@@ -36,9 +36,13 @@ class NomiApp : Application() {
         graph = AppGraph(this)
         // The avatar, outfit and colours follow settings everywhere, from the first frame.
         graph.settings.watch { s ->
+            // Your own picture first, so the outfit is ready to draw when the look changes.
+            graph.dressCustom(s)
             NomiArt.use(s.avatar, s.outfit)
             Palette.use(s.avatar)
         }
+        // A new size or position for your own outfit redraws it everywhere.
+        graph.scope.launch { graph.outfits.all.collect { graph.dressCustom(graph.settings.current) } }
         Notifications.createChannels(this)
         io.github.harshaggarwal18.nomi.ui.Sounds.init(this)
         graph.scope.launch(Dispatchers.IO) { graph.repo.purgeOld() }
@@ -74,6 +78,16 @@ class AppGraph(context: Context) {
     val voiceNotes = io.github.harshaggarwal18.nomi.data.VoiceNotes(context, repo, vault)
     val previews = io.github.harshaggarwal18.nomi.data.LinkPreviews(context, db.previews(), vault, scope)
     val updates = io.github.harshaggarwal18.nomi.data.UpdateCheck()
+    /** Outfits made from your own pictures. */
+    val outfits = io.github.harshaggarwal18.nomi.data.CustomOutfits(context, vault)
+    /** The picture of your own being worn; the floating bubble redraws when it changes. */
+    val customLook = MutableStateFlow<NomiArt.CustomLook?>(null)
+
+    fun dressCustom(s: io.github.harshaggarwal18.nomi.data.NomiSettings) {
+        val look = runCatching { outfits.look(s.avatar, s.outfit) }.getOrNull()
+        NomiArt.useCustom(look)
+        customLook.value = look
+    }
     val summaries = Summaries(context, repo, settings, scope, cloud = {
         voiceNotes.gemini()?.let { g -> io.github.harshaggarwal18.nomi.data.SummaryMaker { text -> kotlinx.coroutines.withContext(Dispatchers.IO) { g.summarize(text) } } }
     })
