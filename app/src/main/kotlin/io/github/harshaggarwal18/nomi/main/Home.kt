@@ -148,7 +148,13 @@ fun Home(access: Access, actions: AccessActions) {
             }
             val outfits = NomiArt.set(settings.avatar).outfits
             if (outfits.isNotEmpty()) {
-                OutfitPicker(settings.avatar, settings.outfit, settings.bubbleSize.dp.dp) { n -> graph.settings.update { it.copy(outfit = n) } }
+                OutfitPicker(
+                    avatar = settings.avatar,
+                    selected = settings.outfit,
+                    bubbleSize = settings.bubbleSize.dp.dp,
+                    themeOn = settings.themeFromPicture,
+                    onTheme = { on -> graph.settings.update { it.copy(themeFromPicture = on) } },
+                ) { n -> graph.settings.update { it.copy(outfit = n) } }
             }
             Setting(
                 "App icon",
@@ -197,6 +203,7 @@ fun Home(access: Access, actions: AccessActions) {
             Gesture("Drag ${NomiArt.name} to \u2715", "Hide it")
             Gesture("Outfit \u203A scroll the row", "Whatever stops in the middle is put on")
             Gesture("Outfit \u203A Others \u203A Add yours", "${NomiArt.name} wears your own picture; set its size")
+            Gesture("Wearing yours \u203A Colour from this picture", "The whole app in its colours, softly")
 
             GestureGroup("Add a thought")
             Gesture("Type, then send", "Saved at once")
@@ -479,7 +486,14 @@ internal fun BuddyPicker(selected: Avatar, onSelect: (Avatar) -> Unit) {
  * to rest in the middle is put on, so scrolling is trying things on. A tap does the same.
  */
 @Composable
-private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.compose.ui.unit.Dp, onSelect: (Int) -> Unit) {
+private fun OutfitPicker(
+    avatar: Avatar,
+    selected: Int,
+    bubbleSize: androidx.compose.ui.unit.Dp,
+    themeOn: Boolean,
+    onTheme: (Boolean) -> Unit,
+    onSelect: (Int) -> Unit,
+) {
     val graph = LocalContext.current.graph
     val set = NomiArt.set(avatar)
     val allMine by graph.outfits.all.collectAsState()
@@ -573,6 +587,8 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.com
                 }
             }
         }
+        // Your own picture can colour the whole app.
+        if (wornMine != null) ThemeFromPicture(wornMine, themeOn, onTheme)
         // Two tabs.
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nomi.Mist).padding(4.dp).selectableGroup(),
@@ -638,6 +654,50 @@ private fun OutfitPicker(avatar: Avatar, selected: Int, bubbleSize: androidx.com
                 scope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.outfits.delete(item.id) }
             },
         )
+    }
+}
+
+/**
+ * "Colour Nomi from this picture": a switch, and the colours the app would take, so you can
+ * see them before switching on. A picture that's mostly grey can't theme, and says so.
+ */
+@Composable
+private fun ThemeFromPicture(item: CustomOutfits.Item, on: Boolean, onChange: (Boolean) -> Unit) {
+    val graph = LocalContext.current.graph
+    val theme by androidx.compose.runtime.produceState<io.github.harshaggarwal18.nomi.core.PictureTheme.Colors?>(null, item.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { graph.outfits.theme(item.id) }.getOrNull() }
+    }
+    val colors = theme
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nomi.Mist).padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        ToggleRow(
+            title = "Colour ${NomiArt.name} from this picture",
+            checked = on && colors != null,
+            enabled = colors != null,
+            onChange = onChange,
+            body = when {
+                colors == null -> "This picture is mostly black, white or grey, so ${NomiArt.name} keeps its own colours."
+                on -> "The whole app wears your picture's colours. Switch off for ${NomiArt.name}'s own."
+                else -> "The whole app takes these colours, softly."
+            },
+        )
+        if (colors != null) {
+            Row(
+                Modifier.padding(bottom = 10.dp).semantics { contentDescription = "The colours it would use" },
+                horizontalArrangement = Arrangement.spacedBy((-6).dp),
+            ) {
+                listOf(colors.sky, colors.star, colors.caramel, colors.laterBg, colors.laterInk).forEach { c ->
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(androidx.compose.ui.graphics.Color(c))
+                            .border(2.dp, Nomi.White, androidx.compose.foundation.shape.CircleShape),
+                    )
+                }
+            }
+        }
     }
 }
 

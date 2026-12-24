@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
@@ -134,7 +135,7 @@ class PanelTest {
     @After
     fun tearDown() {
         graph.outfits.all.value.forEach { graph.outfits.delete(it.id) }
-        graph.settings.update { it.copy(backupFolder = null, backupFile = null, moneyLocked = false, avatar = Avatar.CLASSIC, outfit = 0, bubbleBackdrop = false, googleAccount = null) }
+        graph.settings.update { it.copy(backupFolder = null, backupFile = null, moneyLocked = false, avatar = Avatar.CLASSIC, outfit = 0, bubbleBackdrop = false, googleAccount = null, themeFromPicture = false) }
     }
 
     @Test
@@ -498,6 +499,69 @@ class PanelTest {
         assertEquals(1.1f, graph.outfits.find(item.id)!!.scale, 0.001f)
         assertEquals(item.id, graph.settings.current.outfit)
         runBlocking(Dispatchers.IO) { graph.outfits.delete(item.id) }
+    }
+
+    /**
+     * "Colour Nomi from this picture": off, the buddy's own palette; on, the whole app in soft
+     * colours from the picture; back to its own when another outfit is worn or it's switched off.
+     */
+    @Test
+    fun themeFromYourPicture() {
+        val berry = android.graphics.Bitmap.createBitmap(240, 240, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(berry).apply {
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0xFFE0457B.toInt() // berry body
+            drawCircle(120f, 135f, 90f, paint)
+            paint.color = 0xFF2B1A0E.toInt()
+            drawCircle(90f, 125f, 10f, paint)
+            drawCircle(150f, 125f, 10f, paint)
+            paint.color = 0xFF3FA36B.toInt() // leafy hat
+            drawOval(30f, 0f, 210f, 80f, paint)
+        }
+        val item = runBlocking(Dispatchers.IO) { graph.outfits.add(berry, Avatar.NOMI, "Berry") }
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = item.id, themeFromPicture = false) }
+        assertTrue(Palette.current === Palette.blue)
+
+        graph.settings.update { it.copy(themeFromPicture = true) }
+        val themed = Palette.current
+        assertTrue(themed !== Palette.blue)
+        val skyHue = io.github.harshaggarwal18.nomi.core.PictureTheme.hsl(themed.sky.toArgb()).first
+        assertTrue("sky hue $skyHue", skyHue > 320f || skyHue < 10f)
+        // The leaves are the second colour: "later" is green.
+        val laterHue = io.github.harshaggarwal18.nomi.core.PictureTheme.hsl(themed.laterBg.toArgb()).first
+        assertTrue("later hue $laterHue", laterHue in 120f..170f)
+        // Same colours, same palette: no needless redraws.
+        graph.settings.update { it.copy(panelHeight = 0.69f) }
+        assertTrue(Palette.current === themed)
+
+        home()
+        compose.onNodeWithText("Colour Nomi from this picture").performScrollTo()
+        compose.onRoot().captureRoboImage("src/test/screenshots/45_theme_from_picture.png")
+
+        // Another outfit: the buddy's own colours, though the switch stays on.
+        graph.settings.update { it.copy(outfit = 3) }
+        assertTrue(Palette.current === Palette.blue)
+        graph.settings.update { it.copy(outfit = item.id) }
+        assertTrue(Palette.current === themed)
+        graph.settings.update { it.copy(themeFromPicture = false) }
+        assertTrue(Palette.current === Palette.blue)
+
+        // A grey picture can't theme.
+        val grey = android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF777777.toInt()) }
+        val plain = runBlocking(Dispatchers.IO) { graph.outfits.add(grey, Avatar.NOMI, "Grey") }
+        graph.settings.update { it.copy(outfit = plain.id, themeFromPicture = true) }
+        assertTrue(Palette.current === Palette.blue)
+    }
+
+    /** The list sheet in a picture's colours. */
+    @Test
+    fun themeFromYourPictureList() {
+        val berry = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(berry).drawCircle(100f, 100f, 90f, android.graphics.Paint().apply { color = 0xFFE0457B.toInt() })
+        val item = runBlocking(Dispatchers.IO) { graph.outfits.add(berry, Avatar.NOMI, "Berry") }
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = item.id, themeFromPicture = true) }
+        assertTrue(Palette.current !== Palette.blue)
+        panel("46_theme_from_picture_list", PanelScreen.List())
     }
 
     private fun home() {

@@ -110,6 +110,7 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
     fun delete(id: Int) {
         File(dir, "$id.png.nomi").delete()
         pictures.remove(id)
+        synchronized(themes) { themes.remove(id) }
         renders.snapshot().keys.filter { it.startsWith("$id:") }.forEach { renders.remove(it) }
         save(_all.value.filterNot { it.id == id })
     }
@@ -138,6 +139,24 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
         renders.snapshot().keys.filter { it.startsWith("${item.id}:$px:") }.forEach { renders.remove(it) }
         renders.put(key, out)
         return out
+    }
+
+    private val themes = HashMap<Int, io.github.harshaggarwal18.nomi.core.PictureTheme.Colors?>()
+
+    /**
+     * Colours for the app taken from your picture [id], or null if it is mostly black, white
+     * or grey (or gone). Worked out once per picture from a 64 px copy.
+     */
+    fun theme(id: Int): io.github.harshaggarwal18.nomi.core.PictureTheme.Colors? {
+        synchronized(themes) { if (themes.containsKey(id)) return themes[id] }
+        val source = picture(id) ?: return null
+        val longest = maxOf(source.width, source.height)
+        val k = minOf(1f, 64f / longest)
+        val small = Bitmap.createScaledBitmap(source, (source.width * k).toInt().coerceAtLeast(1), (source.height * k).toInt().coerceAtLeast(1), true)
+        val px = IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
+        val colors = io.github.harshaggarwal18.nomi.core.PictureTheme.from(px)
+        synchronized(themes) { themes[id] = colors }
+        return colors
     }
 
     /** What [NomiArt] needs to draw the outfit worn now, or null if it isn't one of yours. */

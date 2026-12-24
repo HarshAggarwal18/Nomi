@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 (2026-12-24)
+
+**Colour Nomi from your picture**
+- While you wear a picture of your own, a new switch, *Colour Nomi from this picture* (or Poni), themes the whole app from it: home, wardrobe, the list, quick add, Money and the rest.
+- Nomi finds the picture's main colour (vivid parts count most; see-through, black, white and grey parts don't) and, if there is one, a second clearly different colour.
+- It stays Nomi: each part keeps the soft lightness of Nomi's own sky-blue and pink palettes, and only the hue (and some of the saturation, so a muted picture gives a muted app) comes from your picture. The main colour goes to the backgrounds, buttons and accents; the second to "later". Text keeps at least the contrast of Nomi's own palettes, checked for every hue.
+- You see the five colours before switching on. A picture that's mostly black, white or grey can't theme, and says so.
+- Wearing another outfit brings back the buddy's own colours; your picture's colours come back when you wear it again.
+
 ## 1.3.1 (2026-12-23)
 
 **Two tabs and a row you scroll to try on**

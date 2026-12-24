@@ -62,6 +62,8 @@ data class NomiSettings(
     val sounds: Boolean = true,
     /** A round, icon-style background behind the floating buddy. */
     val bubbleBackdrop: Boolean = false,
+    /** While a picture of your own is worn, the whole app takes its colours from it. */
+    val themeFromPicture: Boolean = false,
     /** The Google account Nomi backs up to, shown as its email address. Null: not linked. */
     val googleAccount: String? = null,
     val clearDone: ClearDone = ClearDone.DAY,
@@ -142,6 +144,7 @@ class SettingsStore(context: Context) {
             putBoolean("summaries", next.summaries)
             putBoolean("holdToRecord", next.holdToRecord)
             putBoolean("bubbleBackdrop", next.bubbleBackdrop)
+            putBoolean("themeFromPicture", next.themeFromPicture)
             putString("googleAccount", next.googleAccount)
         }
         publish(next)
@@ -186,6 +189,7 @@ class SettingsStore(context: Context) {
         bubbleShadow = prefs.getBoolean("bubbleShadow", true),
         sounds = prefs.getBoolean("sounds", true),
         bubbleBackdrop = prefs.getBoolean("bubbleBackdrop", false),
+        themeFromPicture = prefs.getBoolean("themeFromPicture", false),
         googleAccount = prefs.getString("googleAccount", null),
         clearDone = enumOr(prefs.getString("clearDone", null), ClearDone.DAY),
         summaries = prefs.getBoolean("summaries", true),

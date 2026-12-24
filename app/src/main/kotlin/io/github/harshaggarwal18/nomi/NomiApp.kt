@@ -39,7 +39,6 @@ class NomiApp : Application() {
             // Your own picture first, so the outfit is ready to draw when the look changes.
             graph.dressCustom(s)
             NomiArt.use(s.avatar, s.outfit)
-            Palette.use(s.avatar)
         }
         // A new size or position for your own outfit redraws it everywhere.
         graph.scope.launch { graph.outfits.all.collect { graph.dressCustom(graph.settings.current) } }
@@ -83,10 +82,20 @@ class AppGraph(context: Context) {
     /** The picture of your own being worn; the floating bubble redraws when it changes. */
     val customLook = MutableStateFlow<NomiArt.CustomLook?>(null)
 
+    /** Picture and colours for what is worn: your own picture, and the app themed from it if that's on. */
     fun dressCustom(s: io.github.harshaggarwal18.nomi.data.NomiSettings) {
         val look = runCatching { outfits.look(s.avatar, s.outfit) }.getOrNull()
         NomiArt.useCustom(look)
         customLook.value = look
+        val themed = if (look != null && s.themeFromPicture) runCatching { outfits.theme(look.id) }.getOrNull() else null
+        Palette.use(s.avatar, themed?.let { pictureColors(it) })
+    }
+
+    // The same colours keep the same palette object, so screens don't redraw for nothing.
+    private var lastTheme: Pair<io.github.harshaggarwal18.nomi.core.PictureTheme.Colors, io.github.harshaggarwal18.nomi.ui.PaletteColors>? = null
+    private fun pictureColors(c: io.github.harshaggarwal18.nomi.core.PictureTheme.Colors): io.github.harshaggarwal18.nomi.ui.PaletteColors {
+        lastTheme?.let { (from, made) -> if (from == c) return made }
+        return Palette.fromPicture(c).also { lastTheme = c to it }
     }
     val summaries = Summaries(context, repo, settings, scope, cloud = {
         voiceNotes.gemini()?.let { g -> io.github.harshaggarwal18.nomi.data.SummaryMaker { text -> kotlinx.coroutines.withContext(Dispatchers.IO) { g.summarize(text) } } }

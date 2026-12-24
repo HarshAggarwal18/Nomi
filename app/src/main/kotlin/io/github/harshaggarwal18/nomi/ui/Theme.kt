@@ -86,14 +86,30 @@ object Palette {
     var current by mutableStateOf(sky)
         private set
 
-    fun use(avatar: Avatar) {
-        val next = when (avatar) {
-            Avatar.PONI -> pink
-            Avatar.NOMI -> blue
-            Avatar.CLASSIC -> sky
-        }
+    /** The buddy's own palette, or [picture] (colours from a picture of your own) when given. */
+    fun use(avatar: Avatar, picture: PaletteColors? = null) {
+        val next = picture ?: of(avatar)
         if (current !== next) current = next
     }
+
+    fun of(avatar: Avatar): PaletteColors = when (avatar) {
+        Avatar.PONI -> pink
+        Avatar.NOMI -> blue
+        Avatar.CLASSIC -> sky
+    }
+
+    /** Nomi's palette parts, in a picture's colours. */
+    fun fromPicture(c: io.github.harshaggarwal18.nomi.core.PictureTheme.Colors) = PaletteColors(
+        sky = Color(c.sky),
+        mist = Color(c.mist),
+        segment = Color(c.segment),
+        star = Color(c.star),
+        caramel = Color(c.caramel),
+        laterBg = Color(c.laterBg),
+        laterInk = Color(c.laterInk),
+        line = Color(c.line),
+        placeholder = Color(c.placeholder),
+    )
 }
 
 /** Colours from the design canvas: sky (or Poni's pink), cocoa ink and one bright colour for the main action. */
