@@ -312,7 +312,7 @@ fun PutOffTiles(drag: DragState, choices: List<Pair<PutOffChoice, LocalDateTime>
     Column(
         modifier
             .fillMaxWidth()
-            .background(Nomi.White)
+            .background(Nomi.Sheet)
             .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

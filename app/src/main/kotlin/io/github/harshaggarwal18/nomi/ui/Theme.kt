@@ -32,6 +32,12 @@ class PaletteColors(
     val line: Color,
     /** The grey bars that stand in for hidden text. */
     val placeholder: Color,
+    /** A switch that is on. */
+    val toggle: Color = Color(0xFF2E8A55),
+    /** The chosen option of a few side by side ("Simple | Detailed"). */
+    val chosen: Color = Color(0xFFFFFFFF),
+    /** The list panel's sheet. */
+    val sheet: Color = Color(0xFFFFFFFF),
 )
 
 object Palette {
@@ -109,6 +115,9 @@ object Palette {
         laterInk = Color(c.laterInk),
         line = Color(c.line),
         placeholder = Color(c.placeholder),
+        toggle = Color(c.toggle),
+        chosen = Color(c.chosen),
+        sheet = Color(c.sheet),
     )
 }
 
@@ -123,6 +132,9 @@ object Nomi {
     val LaterInk: Color get() = Palette.current.laterInk
     val Line: Color get() = Palette.current.line
     val Placeholder: Color get() = Palette.current.placeholder
+    val Toggle: Color get() = Palette.current.toggle
+    val Chosen: Color get() = Palette.current.chosen
+    val Sheet: Color get() = Palette.current.sheet
 
     val White = Color(0xFFFFFFFF)
     val Cocoa = Color(0xFF2B1A0E)

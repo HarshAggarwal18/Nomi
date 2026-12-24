@@ -641,11 +641,18 @@ class PanelTest {
     /** The list sheet in a picture's colours. */
     @Test
     fun themeFromYourPictureList() {
-        val berry = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888)
-        android.graphics.Canvas(berry).drawCircle(100f, 100f, 90f, android.graphics.Paint().apply { color = 0xFFE0457B.toInt() })
+        // A berry with a leafy hat: pink leads, green answers.
+        val berry = android.graphics.Bitmap.createBitmap(240, 240, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(berry).apply {
+            drawCircle(120f, 140f, 90f, android.graphics.Paint().apply { color = 0xFFE0457B.toInt() })
+            drawOval(30f, 0f, 210f, 80f, android.graphics.Paint().apply { color = 0xFF3FA36B.toInt() })
+        }
         val item = runBlocking(Dispatchers.IO) { graph.outfits.add(berry, Avatar.NOMI, "Berry") }
         graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = item.id, themeFromPicture = true) }
         assertTrue(Palette.current !== Palette.blue)
+        // Switches and the chosen "Simple" take the green.
+        val toggleHue = io.github.harshaggarwal18.nomi.core.PictureTheme.hsl(Palette.current.toggle.toArgb()).first
+        assertTrue("switch hue $toggleHue", toggleHue in 120f..170f)
         panel("46_theme_from_picture_list", PanelScreen.List())
     }
 

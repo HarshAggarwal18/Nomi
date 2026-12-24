@@ -509,7 +509,7 @@ fun PanelRoot(
                         .then(if (wrap) Modifier.heightIn(max = room + bottom) else Modifier.height(height + bottom))
                         .nestedScroll(pullDown)
                         .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                        .background(if (screen is PanelScreen.List && settings.listView == ListView.DETAILED && selection == null) Nomi.Mist else Nomi.White)
+                        .background(if (screen is PanelScreen.List && settings.listView == ListView.DETAILED && selection == null) Nomi.Mist else Nomi.Sheet)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { /* keep taps inside */ }
                         .padding(bottom = bottom)
                 ) {

@@ -45,11 +45,24 @@ class PictureThemeTest {
         val c = PictureTheme.from(picture(0xFFE53935.toInt() to 500))!!
         assertTrue(near(hueOf(c.sky), 1f))
         assertTrue(near(hueOf(c.caramel), 1f))
-        // Backgrounds stay pale, like Nomi's own.
-        assertTrue(PictureTheme.hsl(c.sky).third > 0.88f)
-        assertTrue(PictureTheme.hsl(c.mist).third > 0.95f)
-        // No second colour: "later" uses a neighbouring hue.
+        assertTrue(near(hueOf(c.star), 1f))
+        // Tinted, not loud: the page is light, the big card clearly coloured, the button full.
+        assertTrue(PictureTheme.hsl(c.mist).third in 0.93f..0.97f)
+        assertTrue(PictureTheme.hsl(c.sky).third in 0.82f..0.9f)
+        assertTrue(PictureTheme.hsl(c.star).third < PictureTheme.hsl(c.sky).third)
+        // No second colour: the second-colour parts use a neighbouring hue.
         assertTrue(near(hueOf(c.laterBg), 321f))
+        assertTrue(near(hueOf(c.toggle), 321f))
+        assertTrue(near(hueOf(c.chosen), 321f))
+    }
+
+    @Test
+    fun theSecondColourAnswersTheMain() {
+        // Mostly red with a green part: red leads, green goes to switches, choices and reminders.
+        val c = PictureTheme.from(picture(0xFFE53935.toInt() to 500, 0xFF2E9E4F.toInt() to 150))!!
+        assertTrue(near(hueOf(c.sky), 1f))
+        assertTrue(near(hueOf(c.star), 1f))
+        listOf(c.toggle, c.chosen, c.laterBg, c.laterInk).forEach { assertTrue(near(hueOf(it), 137f, within = 15f)) }
     }
 
     @Test
@@ -72,6 +85,11 @@ class PictureThemeTest {
             assertTrue("$at muted on sky", PictureTheme.contrast(PictureTheme.MUTED, c.sky) >= 5.5)
             assertTrue("$at muted on mist", PictureTheme.contrast(PictureTheme.MUTED, c.mist) >= 6.0)
             assertTrue("$at cocoa on segment", PictureTheme.contrast(PictureTheme.COCOA, c.segment) >= 10.0)
+            assertTrue("$at accent on card", PictureTheme.contrast(c.caramel, c.sky) >= 4.5)
+            assertTrue("$at switch on white", PictureTheme.contrast(c.toggle, PictureTheme.WHITE) >= 3.5)
+            assertTrue("$at cocoa on chosen", PictureTheme.contrast(PictureTheme.COCOA, c.chosen) >= 9.0)
+            assertTrue("$at muted on sheet", PictureTheme.contrast(PictureTheme.MUTED, c.sheet) >= 7.0)
+            assertTrue("$at accent on sheet", PictureTheme.contrast(c.caramel, c.sheet) >= 5.0)
         }
     }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1 (2026-12-24)
+
+**Colour from your picture, properly**
+- The picture's **main colour** now leads clearly: a tinted page, the big card and selected tiles in it, buttons in its full colour, links and dividers in its deep shade, and the list panel (sheet, rows and typing area) softly tinted.
+- Its **second colour** answers: switches, the chosen option in choices like *Simple | Detailed* and the wardrobe tabs, and reminder pills. A picture with no clear second colour uses a neighbouring hue.
+- Text stays readable for every colour (checked across all hues), and the buddies' own palettes look exactly as before.
+
 ## 1.5.0 (2026-12-24)
 
 **GIF outfits**

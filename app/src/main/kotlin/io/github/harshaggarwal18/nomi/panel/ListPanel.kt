@@ -176,8 +176,8 @@ fun ListPanel(
             }
         }
 
-        // The typing box and the bar under it sit on white in both views, like a chat app's.
-        Column(Modifier.fillMaxWidth().background(Nomi.White)) {
+        // The typing box and the bar under it sit on the sheet in both views, like a chat app's.
+        Column(Modifier.fillMaxWidth().background(Nomi.Sheet)) {
             when {
                 bottom != null -> bottom()
                 picking -> SelectionBar(env, selection)
@@ -375,7 +375,7 @@ private fun SelectionBar(env: PanelEnv, selection: SelectionActions) {
                 Switch(
                     checked = withTimes,
                     onCheckedChange = null,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Nomi.Success, uncheckedThumbColor = Nomi.Muted, uncheckedTrackColor = Nomi.White, uncheckedBorderColor = Nomi.Muted),
+                    colors = SwitchDefaults.colors(checkedTrackColor = Nomi.Toggle, uncheckedThumbColor = Nomi.Muted, uncheckedTrackColor = Nomi.White, uncheckedBorderColor = Nomi.Muted),
                 )
             }
         }
@@ -543,7 +543,7 @@ private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowA
     items(tasks, key = { it.id }) { t ->
         Column {
             Liftable(t, a) {
-                SwipeRow(t, a, background = Nomi.White) {
+                SwipeRow(t, a, background = Nomi.Sheet) {
                     Column {
                         SimpleRow(t, a)
                         RowStrip(t, a)
@@ -559,7 +559,7 @@ private fun LazyListScope.simpleItems(groups: Map<Group, List<Thought>>, a: RowA
         item(key = "notes-label") { SectionLabel("Notes", modifier = Modifier.padding(top = 14.dp, bottom = 6.dp).semantics { heading() }) }
         items(notes, key = { it.id }) { n ->
             Liftable(n, a) {
-                SwipeRow(n, a, background = Nomi.White) {
+                SwipeRow(n, a, background = Nomi.Sheet) {
                     if (!a.env.private.canRead(n)) {
                         LockedRow(n, a, compact = true)
                     } else Column {

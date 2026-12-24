@@ -154,7 +154,7 @@ fun IncomingPanel(env: PanelEnv, payload: String, dragHandle: Modifier, onSeeLis
                             Switch(
                                 checked = keepTimes,
                                 onCheckedChange = null,
-                                colors = SwitchDefaults.colors(checkedTrackColor = Nomi.Success, uncheckedThumbColor = Nomi.Muted, uncheckedTrackColor = Nomi.White, uncheckedBorderColor = Nomi.Muted),
+                                colors = SwitchDefaults.colors(checkedTrackColor = Nomi.Toggle, uncheckedThumbColor = Nomi.Muted, uncheckedTrackColor = Nomi.White, uncheckedBorderColor = Nomi.Muted),
                             )
                         }
                     }

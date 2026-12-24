@@ -623,7 +623,7 @@ private fun OutfitPicker(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (on) Nomi.White else androidx.compose.ui.graphics.Color.Transparent)
+                            .background(if (on) Nomi.Chosen else androidx.compose.ui.graphics.Color.Transparent)
                             .selectable(selected = on, role = Role.Tab) { tab = g }
                             .padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -1146,7 +1146,7 @@ private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
             enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Nomi.White,
-                checkedTrackColor = Nomi.Success,
+                checkedTrackColor = Nomi.Toggle,
                 uncheckedThumbColor = Nomi.Muted,
                 uncheckedTrackColor = Nomi.White,
                 uncheckedBorderColor = Nomi.Muted,

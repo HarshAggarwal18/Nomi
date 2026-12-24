@@ -181,7 +181,7 @@ fun <T> Segmented(
                     .weight(1f)
                     .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(12.dp)).background(Nomi.White) else Modifier)
+                    .then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(12.dp)).background(Nomi.Chosen) else Modifier)
                     .clickable(role = Role.Tab) { onSelect(option) }
                     .semantics { this.selected = on },
                 contentAlignment = Alignment.Center,

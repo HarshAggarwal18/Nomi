@@ -9,10 +9,11 @@ import kotlin.math.sin
 /**
  * Colours for the whole app, taken from a picture of your own.
  *
- * Nomi's look stays: the same soft lightness for each part as its own sky-blue and pink
- * palettes, the same cocoa ink, and the same contrast for text. Only the hue (and, for a
- * muted picture, a little of the saturation) comes from the picture. So a red hat gives a
- * soft blush Nomi, not a red app.
+ * The picture's main colour leads: the page, the big card, the buttons, links and dividers.
+ * Its second colour (or, if it has none, a neighbouring hue) answers: switches, the chosen
+ * option in "Simple | Detailed" style choices, and reminders. Nomi's look stays: cocoa ink,
+ * tinted rather than loud surfaces, and text at least as readable as in its own palettes.
+ * A muted picture gives a muted app.
  *
  * Colours are ARGB ints, as Android uses.
  */
@@ -32,6 +33,12 @@ object PictureTheme {
         val laterInk: Int,
         val line: Int,
         val placeholder: Int,
+        /** A switch that is on: the second colour, deep enough to see on white. */
+        val toggle: Int,
+        /** The chosen option of a few side by side: the second colour, light. */
+        val chosen: Int,
+        /** The list panel's sheet: the main colour, barely there. */
+        val sheet: Int,
     )
 
     /** Ink colours that stay the same in every palette. */
@@ -76,23 +83,32 @@ object PictureTheme {
         val later = second?.hue ?: ((h + 320f) % 360f) // no second colour: a neighbouring hue
         val kl = ((second?.saturation ?: main.saturation) / 0.55f).coerceIn(0.5f, 1f)
 
-        val sky = color(h, 0.78f * k, 0.915f)
-        val mist = color(h, 0.9f * k, 0.975f)
-        val segment = color(h, 0.68f * k, 0.9f)
-        var star = color(h, 0.78f * k, 0.77f)
-        var caramel = color(h, 0.58f * k, 0.41f)
-        val laterBg = color(later, 0.49f * kl, 0.915f)
-        var laterInk = color(later, 0.53f * kl, 0.29f)
+        // The main colour: clearly there on every screen, from a light page to a full button.
+        var sky = color(h, 0.85f * k, 0.86f)
+        val mist = color(h, 0.85f * k, 0.95f)
+        val segment = color(h, 0.7f * k, 0.89f)
+        var star = color(h, 0.85f * k, 0.70f)
+        var caramel = color(h, 0.65f * k, 0.40f)
+        // The second colour.
+        val laterBg = color(later, 0.6f * kl, 0.88f)
+        var laterInk = color(later, 0.6f * kl, 0.28f)
+        var toggle = color(later, 0.65f * kl, 0.42f)
+        val chosen = color(later, 0.65f * kl, 0.87f)
 
         // Readable whatever the hue: darken or lighten until the contrast is there.
-        star = lighten(star, h, 0.78f * k, 0.77f) { contrast(COCOA, it) >= 7.0 }
-        caramel = darken(caramel, h, 0.58f * k, 0.41f) { contrast(it, WHITE) >= 5.5 && contrast(it, mist) >= 5.0 }
-        laterInk = darken(laterInk, later, 0.53f * kl, 0.29f) { contrast(it, laterBg) >= 5.0 }
+        sky = lighten(sky, h, 0.85f * k, 0.86f) { contrast(MUTED, it) >= 5.5 }
+        star = lighten(star, h, 0.85f * k, 0.70f) { contrast(COCOA, it) >= 7.0 }
+        caramel = darken(caramel, h, 0.65f * k, 0.40f) { contrast(it, WHITE) >= 5.5 && contrast(it, mist) >= 5.0 && contrast(it, sky) >= 4.5 }
+        laterInk = darken(laterInk, later, 0.6f * kl, 0.28f) { contrast(it, laterBg) >= 5.0 }
+        toggle = darken(toggle, later, 0.65f * kl, 0.42f) { contrast(it, WHITE) >= 3.5 && contrast(it, mist) >= 3.0 }
         return Colors(
             sky = sky, mist = mist, segment = segment, star = star, caramel = caramel,
             laterBg = laterBg, laterInk = laterInk,
-            line = color(h, 0.55f * k, 0.933f),
-            placeholder = color(h, 0.5f * k, 0.915f),
+            line = color(h, 0.55f * k, 0.90f),
+            placeholder = color(h, 0.5f * k, 0.88f),
+            toggle = toggle,
+            chosen = chosen,
+            sheet = color(h, 0.8f * k, 0.978f),
         )
     }
 
