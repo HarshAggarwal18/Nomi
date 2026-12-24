@@ -264,7 +264,7 @@ object NomiArt {
     @DrawableRes val CUSTOM: Int = R.drawable.outfit_custom
 
     /** Your own picture being worn, ready to draw: already sized and placed in its square. */
-    data class CustomLook(val id: Int, val name: String, val picture: Bitmap)
+    data class CustomLook(val id: Int, val name: String, val picture: Bitmap, val animated: Boolean = false)
 
     private var custom by mutableStateOf<CustomLook?>(null)
 
@@ -275,6 +275,9 @@ object NomiArt {
 
     /** The picture of your own being worn, or null. */
     val customPicture: Bitmap? get() = custom?.takeIf { it.id == look.outfit }?.picture
+
+    /** The id of the moving picture (GIF) of your own being worn, or null. */
+    val customAnimation: Int? get() = custom?.takeIf { it.id == look.outfit && it.animated }?.id
 
     private class Look(val avatar: Avatar, val outfit: Int)
 

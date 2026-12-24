@@ -22,6 +22,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.core.Motion
+import io.github.harshaggarwal18.nomi.ui.FittedDrawable
 import io.github.harshaggarwal18.nomi.ui.NomiArt
 
 /**
@@ -241,6 +242,41 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
         playStill(moment)
     }
 
+    /**
+     * Plays your own moving picture (a GIF) once, then rests on its first frame. [load] opens it
+     * off the main thread. Nothing plays when motion is Still or the phone is older than Android 9.
+     */
+    fun playOutfit(motion: Motion, load: () -> Drawable?) {
+        if (motion == Motion.STILL || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        handOff()
+        stopAnimation()
+        playing = true
+        holding = null
+        momentMirrored = false
+        val token = playToken
+        decoder.execute {
+            val drawable = runCatching { load() }.getOrNull()
+            post {
+                if (token != playToken || !playing) return@post
+                val animation = (drawable as? FittedDrawable)?.animation
+                if (drawable == null || animation == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                    finishMoment()
+                    return@post
+                }
+                animation.repeatCount = 0
+                animation.registerAnimationCallback(object : Animatable2.AnimationCallback() {
+                    override fun onAnimationEnd(d: Drawable?) {
+                        post { finishMoment() }
+                    }
+                })
+                current = drawable
+                mirror(false)
+                face.setImageDrawable(drawable)
+                animation.start()
+            }
+        }
+    }
+
     private fun startDecoded(moment: Moment, drawable: Drawable?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) {
             drawable.repeatCount = 0 // play once; the files themselves are set to loop forever
@@ -356,7 +392,7 @@ class BubbleView(context: Context, sizePx: Int) : FrameLayout(context) {
 
     private fun stopAnimation() {
         playToken++ // a decode still in flight is ignored when it lands
-        val d = current
+        val d = (current as? FittedDrawable)?.animation ?: current
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && d is AnimatedImageDrawable) {
             d.clearAnimationCallbacks()
             d.stop()

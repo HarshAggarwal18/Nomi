@@ -47,7 +47,7 @@ Most note apps make you leave what you're doing: unlock, find the app, wait, typ
 - **Money: who owes whom.** Note what you lent and borrowed, with a date and a note. Nomi sums what you'll get and what you owe, person by person, and can lock it behind your fingerprint. Money can **repeat**: "add ₹100 to what I owe Aman every day" adds it by itself each day (or week, or month), for a set number of times or until you stop it.
 - **Share with a friend.** Pick thoughts and send a link. Their Nomi shows them first and adds only the ones they keep.
 - **Private thoughts.** Tap the lock while typing. The thought shows as a locked row (you can see something is there, not what) until you unlock with your fingerprint, face or screen lock.
-- **Pick your buddy.** Classic, Nomi or Poni, each with its own faces and animations, plus a wardrobe of 35 outfits (17 for Nomi, 18 for Poni) on two tabs: **Classic** (all of the first outfits) and **Others**. Scroll the row and whatever comes to rest in the middle is put on, or tap one. Others also holds pictures you add yourself: tap *Add yours*, pick any image (a PNG with a see-through background looks best), then pinch, drag or use the slider to size and place it. Switch on **Colour from this picture** and the whole app takes your picture's colours: its main colour for the backgrounds and buttons, its second colour for "later", always in Nomi's soft tones with readable text. The floating buddy wears it. Your pictures are kept encrypted on the phone and aren't in backups. Poni turns the whole app pink, and the app icon can follow your buddy. Shadow and round background for the floating buddy are your choice.
+- **Pick your buddy.** Classic, Nomi or Poni, each with its own faces and animations, plus a wardrobe of 35 outfits (17 for Nomi, 18 for Poni) on two tabs: **Classic** (all of the first outfits) and **Others**. Scroll the row and whatever comes to rest in the middle is put on, or tap one. Others also holds pictures you add yourself: tap *Add yours*, pick any image (a PNG with a see-through background looks best), then pinch, drag or use the slider to size and place it. Tap *Add GIF* for an animated GIF: it plays once when you tap the floating buddy or put it on, and rests on its first frame the rest of the time. Switch on **Colour from this picture** and the whole app takes your picture's colours: its main colour for the backgrounds and buttons, its second colour for "later", always in Nomi's soft tones with readable text. The floating buddy wears it. Your pictures are kept encrypted on the phone and aren't in backups. Poni turns the whole app pink, and the app icon can follow your buddy. Shadow and round background for the floating buddy are your choice.
 - **Nothing you type is lost.** Unfinished words are kept as a draft. Deleted thoughts wait 30 days in Recently deleted. Every save and delete can be undone. Link your Google account and Nomi backs up by itself to a private folder in your Google Drive, so everything survives uninstalling and reaches a new phone. Or keep a backup file in a folder you choose. Updates install over each other.
 - **Nomi's face tells you how you're doing** without opening anything: happy, worried when something is overdue, full when you've cleared the day.
 - **Tap a task for its actions.** Done, Edit, More and Delete appear right under it. Delete asks "Sure?" first. Double-tap a task to edit it. Finished tasks clear away by themselves after a day (or right away, a week, or never), into Recently deleted.
@@ -71,6 +71,7 @@ The app's home screen has the same list under **How to use**.
 | Drag onto ✕ | Hide Nomi. Turn "Float on screen" back on in the app |
 | Outfit › scroll the row | Whatever stops in the middle is put on |
 | Outfit › Others › Add yours | Nomi or Poni wears a picture of your own. Size and place it; hold it later to change |
+| Outfit › Others › Add GIF | A GIF of your own; it plays once when you tap the buddy or put it on |
 | Wearing yours › Colour from this picture | The whole app takes its colours from your picture, softly. Switch off for the buddy's own |
 
 ### Add a thought
@@ -246,6 +247,7 @@ Kotlin, coroutines and AndroidX (Compose with Material 3, Room, Activity, Lifecy
 - [x] v1.2: a wardrobe of 66 outfits on four shelves; words type out smoothly; voice notes stop by themselves; Done always closes
 - [x] v1.3: a trimmed wardrobe (Classic and Others tabs, a scroll-to-try-on row); your own pictures as outfits, with size and position
 - [x] v1.4: the whole app themed from your own picture, on or off
+- [x] v1.5: GIF outfits that play when tapped or put on
 - [ ] Real-device testing across phone brands
 - [ ] Quiet hours (Nomi sleeps at night)
 - [ ] Hide during full-screen games and videos

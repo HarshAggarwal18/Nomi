@@ -110,3 +110,81 @@ fun NomiMoment(moment: Moment, size: Dp, modifier: Modifier = Modifier, key: Any
 }
 
 private const val STILL_MS = 1_300L
+
+/**
+ * Plays your own moving picture (GIF) [id] once, sized and placed as you set it, then shows
+ * [still]. With [loop] it keeps playing (for fitting it). A new [key] plays it again. When motion
+ * is Still, on Android 8, or if the GIF can't be opened, it shows [still] only.
+ * [scale], [dx] and [dy], when given, override the saved size and position, so fitting is live.
+ */
+@Composable
+fun OutfitGif(
+    id: Int,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    key: Any = Unit,
+    loop: Boolean = false,
+    scale: Float? = null,
+    dx: Float = 0f,
+    dy: Float = 0f,
+    onEnd: () -> Unit = {},
+    still: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val latestEnd by rememberUpdatedState(onEnd)
+    var drawable by remember(id, key) { mutableStateOf<FittedDrawable?>(null) }
+    var done by remember(id, key) { mutableStateOf(false) }
+
+    LaunchedEffect(id, key) {
+        val play = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && context.currentMotion() != Motion.STILL
+        val opened = if (play) {
+            withContext(Dispatchers.IO) {
+                runCatching { context.graph.outfits.let { o -> o.find(id)?.let(o::animation) } }.getOrNull()
+            }
+        } else {
+            null
+        }
+        if (opened?.animation == null) {
+            done = true
+            latestEnd()
+        } else {
+            drawable = opened
+        }
+    }
+
+    val playing = drawable
+    if (playing == null || done) {
+        still()
+        return
+    }
+    AndroidView(
+        factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+        modifier = modifier.size(size),
+        update = { view ->
+            if (scale != null) playing.fit(scale, dx, dy)
+            val animation = playing.animation
+            if (view.drawable !== playing && animation != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                view.setImageDrawable(playing)
+                animation.repeatCount = if (loop) AnimatedImageDrawable.REPEAT_INFINITE else 0
+                if (!loop) {
+                    animation.registerAnimationCallback(object : Animatable2.AnimationCallback() {
+                        override fun onAnimationEnd(d: Drawable?) {
+                            done = true
+                            latestEnd()
+                        }
+                    })
+                }
+                animation.start()
+            }
+        },
+    )
+    DisposableEffect(playing) {
+        onDispose {
+            val animation = playing.animation
+            if (animation != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                animation.clearAnimationCallbacks()
+                animation.stop()
+            }
+        }
+    }
+}

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 (2026-12-24)
+
+**GIF outfits**
+- A new tile in the wardrobe's Others tab, **Add GIF**, picks an animated GIF or animated WebP (up to 10 MB). *Add yours* takes them too.
+- Wearing one, the GIF **plays once when you tap the floating buddy**, and the big buddy plays it as your list opens. It also plays once **when you put it on**. Otherwise it rests on its first frame, so it costs no battery while it sits there.
+- In the wardrobe, tap the big picture to play it again. Your GIFs have a small *GIF* tag on their tile.
+- Size and place it like any picture of your own; the size screen keeps it playing so you can see where every frame lands. Every frame uses the size you set.
+- A GIF's empty edges aren't trimmed (later frames can move into them), so use the size slider if it looks small.
+- With *How Nomi moves* set to Still, or battery saver on (if followed), it stays on its first frame.
+- Kept encrypted on the phone, like your pictures, and not part of backups. The app's colours can come from its first frame.
+
 ## 1.4.0 (2026-12-24)
 
 **Colour Nomi from your picture**

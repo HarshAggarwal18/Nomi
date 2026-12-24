@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +70,7 @@ import io.github.harshaggarwal18.nomi.ui.ClayButton
 import io.github.harshaggarwal18.nomi.ui.Nomi
 import io.github.harshaggarwal18.nomi.ui.NomiArt
 import io.github.harshaggarwal18.nomi.ui.NomiPicture
+import io.github.harshaggarwal18.nomi.ui.OutfitGif
 import io.github.harshaggarwal18.nomi.ui.Segmented
 import io.github.harshaggarwal18.nomi.ui.SectionLabel
 import kotlinx.coroutines.launch
@@ -203,6 +205,7 @@ fun Home(access: Access, actions: AccessActions) {
             Gesture("Drag ${NomiArt.name} to \u2715", "Hide it")
             Gesture("Outfit \u203A scroll the row", "Whatever stops in the middle is put on")
             Gesture("Outfit \u203A Others \u203A Add yours", "${NomiArt.name} wears your own picture; set its size")
+            Gesture("Outfit \u203A Others \u203A Add GIF", "It plays once when you tap ${NomiArt.name} or put it on")
             Gesture("Wearing yours \u203A Colour from this picture", "The whole app in its colours, softly")
 
             GestureGroup("Add a thought")
@@ -506,6 +509,9 @@ private fun OutfitPicker(
     var fitting by remember { mutableStateOf<Pair<CustomOutfits.Item, Boolean>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var addingGif by remember { mutableStateOf(false) }
+    // A new key plays the GIF in the big picture again (tapping it).
+    var replay by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val latestSelected by androidx.compose.runtime.rememberUpdatedState(selected)
@@ -520,20 +526,23 @@ private fun OutfitPicker(
         if (uri == null) return@rememberLauncherForActivityResult
         adding = true
         problem = null
+        val wantedGif = addingGif
         scope.launch {
             val added = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { graph.outfits.add(uri, avatar) } }
             adding = false
             added.onSuccess {
                 tab = OutfitGroup.OTHERS
                 fitting = it to true
-            }.onFailure { problem = (it as? CustomOutfits.Problem)?.message ?: "Couldn't add that picture. Try a PNG." }
+                if (wantedGif && !it.animated) problem = "That picture doesn't move, so it was added as a still one."
+            }.onFailure { problem = (it as? CustomOutfits.Problem)?.message ?: "Couldn't add that picture. Try a PNG or GIF." }
         }
     }
-    fun addPicture() {
+    fun addPicture(gif: Boolean) {
         if (allMine.size >= CustomOutfits.MAX_ITEMS) {
             problem = "You have ${CustomOutfits.MAX_ITEMS} of your own already. Delete one to add another."
         } else {
-            pickPicture.launch(arrayOf("image/*"))
+            addingGif = gif
+            pickPicture.launch(if (gif) arrayOf("image/gif", "image/webp") else arrayOf("image/*"))
         }
     }
 
@@ -543,7 +552,7 @@ private fun OutfitPicker(
             set.outfits.filter { it.group == OutfitGroup.CLASSICS }.map { Choice.Plain(it.id, it.name, it.picture) }
     }
     val others = remember(avatar, mine) {
-        listOf(Choice.Add) + mine.map { Choice.Yours(it) } +
+        listOf(Choice.Add, Choice.AddGif) + mine.map { Choice.Yours(it) } +
             set.outfits.filter { it.group != OutfitGroup.CLASSICS }.map { Choice.Plain(it.id, it.name, it.picture) }
     }
 
@@ -557,12 +566,24 @@ private fun OutfitPicker(
         ) {
             androidx.compose.animation.Crossfade(targetState = selected, label = "outfit") { n ->
                 val m = mine.firstOrNull { it.id == n }
-                if (m != null) CustomPicture(m, 96.dp) else NomiPicture(set.outfits.firstOrNull { it.id == n }?.picture ?: set.happy, 96.dp)
+                when {
+                    // A GIF plays once when you put it on, and again when you tap it.
+                    m != null && m.animated -> OutfitGif(
+                        m.id, 96.dp,
+                        Modifier.clickable(role = Role.Button, onClickLabel = "Play") { replay++ },
+                        key = replay,
+                    ) {
+                        Box(Modifier.clickable(role = Role.Button, onClickLabel = "Play") { replay++ }) { CustomPicture(m, 96.dp) }
+                    }
+                    m != null -> CustomPicture(m, 96.dp)
+                    else -> NomiPicture(set.outfits.firstOrNull { it.id == n }?.picture ?: set.happy, 96.dp)
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(wornBuiltIn?.name ?: wornMine?.name ?: "No outfit", style = MaterialTheme.typography.titleMedium, color = Nomi.Cocoa)
                 Text(
                     when {
+                        wornMine != null && wornMine.animated -> "Your own GIF · tap it to play"
                         wornMine != null -> "Your own picture"
                         wornBuiltIn != null -> wornBuiltIn.group.title
                         else -> "Scroll to try one on"
@@ -594,7 +615,7 @@ private fun OutfitPicker(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nomi.Mist).padding(4.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            listOf(OutfitGroup.CLASSICS to set.outfits.count { it.group == OutfitGroup.CLASSICS }, OutfitGroup.OTHERS to others.size - 1)
+            listOf(OutfitGroup.CLASSICS to set.outfits.count { it.group == OutfitGroup.CLASSICS }, OutfitGroup.OTHERS to others.count { it is Choice.Plain || it is Choice.Yours })
                 .forEach { (g, count) ->
                     val on = g == tab
                     Row(
@@ -619,13 +640,13 @@ private fun OutfitPicker(
                 selected = selected,
                 adding = adding,
                 onWear = { pick(it) },
-                onAdd = { addPicture() },
+                onAdd = { addPicture(gif = it) },
                 onFit = { fitting = it to false },
             )
         }
         Text(
             if (tab == OutfitGroup.CLASSICS) "Scroll: whatever stops in the middle is put on. Or tap one."
-            else if (mine.isEmpty()) "Add yours: any picture, and ${if (avatar == Avatar.PONI) "Poni" else "Nomi"} floats as it. A PNG with a see-through background looks best."
+            else if (mine.isEmpty()) "Add yours: any picture, and ${if (avatar == Avatar.PONI) "Poni" else "Nomi"} floats as it. A PNG with a see-through background looks best. Add GIF: it plays when you tap ${if (avatar == Avatar.PONI) "Poni" else "Nomi"}."
             else "Scroll or tap to wear. Hold one of yours to change its size or name, or delete it.",
             style = MaterialTheme.typography.bodySmall, color = Nomi.Muted,
         )
@@ -713,6 +734,9 @@ private sealed interface Choice {
     data object Add : Choice {
         override val key get() = "add"
     }
+    data object AddGif : Choice {
+        override val key get() = "add-gif"
+    }
 }
 
 private val TILE_WIDTH = 88.dp
@@ -728,11 +752,11 @@ private fun OutfitCarousel(
     selected: Int,
     adding: Boolean,
     onWear: (Int) -> Unit,
-    onAdd: () -> Unit,
+    onAdd: (gif: Boolean) -> Unit,
     onFit: (CustomOutfits.Item) -> Unit,
 ) {
     val start = choices.indexOfFirst { (it as? Choice.Plain)?.id == selected || (it as? Choice.Yours)?.item?.id == selected }
-        .takeIf { it >= 0 } ?: choices.indexOfFirst { it !is Choice.Add }.coerceAtLeast(0)
+        .takeIf { it >= 0 } ?: choices.indexOfFirst { it is Choice.Plain || it is Choice.Yours }.coerceAtLeast(0)
     val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = start)
     val scope = rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -763,7 +787,7 @@ private fun OutfitCarousel(
                 when (val c = middle()?.let { latestChoices.getOrNull(it) }) {
                     is Choice.Plain -> latestWear(c.id)
                     is Choice.Yours -> latestWear(c.item.id)
-                    else -> Unit // resting on Add does nothing
+                    else -> Unit // resting on Add or Add GIF does nothing
                 }
             }
             wasScrolling = scrolling
@@ -794,7 +818,8 @@ private fun OutfitCarousel(
                 }
                 fun slideHere() = scope.launch { state.animateScrollToItem(i) }
                 when (choice) {
-                    Choice.Add -> AddTile(adding, near) { onAdd() }
+                    Choice.Add -> AddTile(adding, gif = false, near) { onAdd(false) }
+                    Choice.AddGif -> AddTile(adding, gif = true, near) { onAdd(true) }
                     is Choice.Plain -> OutfitTile(choice.name, on = choice.id == selected, modifier = near, onClick = {
                         onWear(choice.id)
                         slideHere()
@@ -806,7 +831,10 @@ private fun OutfitCarousel(
                             onWear(choice.item.id)
                             slideHere()
                         },
-                    ) { CustomPicture(choice.item, 64.dp) }
+                    ) {
+                        CustomPicture(choice.item, 64.dp)
+                        if (choice.item.animated) GifBadge(Modifier.align(Alignment.BottomEnd))
+                    }
                 }
             }
         }
@@ -831,26 +859,40 @@ private fun CustomPicture(item: CustomOutfits.Item, size: androidx.compose.ui.un
 
 private const val TILE_PX = 192
 
+/** A small "GIF" tag on the tiles of moving pictures. */
 @Composable
-private fun AddTile(busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun GifBadge(modifier: Modifier) {
+    Text(
+        "GIF",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Black,
+        color = Nomi.White,
+        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(Nomi.Caramel).padding(horizontal = 4.dp, vertical = 1.dp),
+    )
+}
+
+@Composable
+private fun AddTile(busy: Boolean, gif: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier
             .clip(RoundedCornerShape(16.dp))
             .background(Nomi.White)
             .border(1.5.dp, Nomi.Caramel, RoundedCornerShape(16.dp))
-            .clickable(enabled = !busy, role = Role.Button, onClickLabel = "Add a picture of your own", onClick = onClick)
+            .clickable(enabled = !busy, role = Role.Button, onClickLabel = if (gif) "Add a GIF of your own" else "Add a picture of your own", onClick = onClick)
             .padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
             if (busy) {
                 androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), color = Nomi.Caramel, strokeWidth = 3.dp)
+            } else if (gif) {
+                Text("GIF", style = MaterialTheme.typography.titleLarge, color = Nomi.Caramel, fontWeight = FontWeight.Black)
             } else {
                 Text("+", style = MaterialTheme.typography.headlineMedium, color = Nomi.Caramel, fontWeight = FontWeight.Black)
             }
         }
         Text(
-            if (busy) "Adding…" else "Add yours", style = MaterialTheme.typography.labelSmall, color = Nomi.CocoaBody,
+            if (busy) "Adding…" else if (gif) "Add GIF" else "Add yours", style = MaterialTheme.typography.labelSmall, color = Nomi.CocoaBody,
             maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, minLines = 2,
         )
     }
@@ -901,7 +943,10 @@ private fun OutfitFitter(
                 style = MaterialTheme.typography.titleLarge, color = Nomi.Cocoa,
                 modifier = Modifier.semantics { heading() },
             )
-            Text("Pinch or use the slider to size it. Drag it to move.", style = MaterialTheme.typography.bodySmall, color = Nomi.Muted)
+            Text(
+                if (start.animated) "Pinch or use the slider to size it. Drag it to move. It plays here so you can see every frame."
+                else "Pinch or use the slider to size it. Drag it to move.",
+                style = MaterialTheme.typography.bodySmall, color = Nomi.Muted)
             // The bubble's square, big: what's outside it is cut off on screen.
             Row(
                 Modifier.fillMaxWidth(),
@@ -923,12 +968,25 @@ private fun OutfitFitter(
                         }
                         .semantics { contentDescription = "Your picture at $percent percent. Drag to move, pinch to resize." },
                 ) {
-                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { source?.let { drawPlaced(it, scale, dx, dy) } }
+                    // A GIF keeps playing here, so you can see where every frame lands.
+                    if (start.animated) {
+                        OutfitGif(start.id, 200.dp, loop = true, scale = scale, dx = dx, dy = dy) {
+                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { source?.let { drawPlaced(it, scale, dx, dy) } }
+                        }
+                    } else {
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { source?.let { drawPlaced(it, scale, dx, dy) } }
+                    }
                 }
                 // The floating buddy at the size it really is on your screen.
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(Modifier.size(bubbleSize)) {
-                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { source?.let { drawPlaced(it, scale, dx, dy) } }
+                        if (start.animated) {
+                            OutfitGif(start.id, bubbleSize, loop = true, scale = scale, dx = dx, dy = dy) {
+                                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { source?.let { drawPlaced(it, scale, dx, dy) } }
+                            }
+                        } else {
+                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { source?.let { drawPlaced(it, scale, dx, dy) } }
+                        }
                     }
                     Text("Real size", style = MaterialTheme.typography.labelSmall, color = Nomi.Faded)
                 }
@@ -1011,7 +1069,7 @@ private fun OutfitTile(
     modifier: Modifier,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
-    picture: @Composable () -> Unit,
+    picture: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     val grow by androidx.compose.animation.core.animateFloatAsState(
         if (on) 1.03f else 1f,

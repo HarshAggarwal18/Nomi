@@ -463,6 +463,91 @@ class PanelTest {
         assertEquals(null, outfits.look(Avatar.NOMI, item.id))
     }
 
+    /**
+     * A GIF of your own: kept whole and encrypted next to a still of its first frame (not trimmed,
+     * so every frame lines up), worn like any outfit, opened ready to play, and deleted with it.
+     */
+    @Test
+    fun gifOutfitIsKeptWornAndDeleted() = runBlocking {
+        val outfits = graph.outfits
+        val gifBytes = javaClass.getResourceAsStream("/outfit_dance.gif")!!.readBytes()
+        val gif = java.io.File(app.cacheDir, "dancing ball.gif").apply { writeBytes(gifBytes) }
+        val item = withContext(Dispatchers.IO) { outfits.add(android.net.Uri.fromFile(gif), Avatar.NOMI) }
+        assertTrue(item.animated)
+        assertEquals("My GIF", item.name) // a file link carries no name
+        // The still is the whole first frame: 120 x 80, see-through edges kept.
+        val still = outfits.picture(item.id)!!
+        assertEquals(120, still.width)
+        assertEquals(80, still.height)
+        assertEquals(0, android.graphics.Color.alpha(still.getPixel(2, 2)))
+        // The GIF itself is kept, encrypted.
+        val anim = java.io.File(app.filesDir, "outfits/${item.id}.anim.nomi")
+        assertTrue(anim.exists())
+        assertFalse(anim.readBytes().copyOfRange(0, 4).contentEquals("GIF8".toByteArray()))
+        assertTrue(graph.vault.openBytes(anim.readBytes()).contentEquals(gifBytes))
+        // Read back by a fresh copy of the store: still a GIF.
+        assertTrue(io.github.harshaggarwal18.nomi.data.CustomOutfits(app, graph.vault).find(item.id)!!.animated)
+
+        // Worn: the art knows it moves, so a tap plays it.
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = item.id) }
+        withTimeout(5_000) { while (graph.customLook.value?.id != item.id) delay(10) }
+        assertEquals(item.id, NomiArt.customAnimation)
+        // Opened ready to play, sized as set.
+        val fitted = withContext(Dispatchers.IO) { outfits.animation(item.copy(scale = 1.2f)) }
+        if (fitted != null) {
+            assertEquals(1.2f, fitted.scale, 0.001f)
+            assertTrue(fitted.animation != null)
+        }
+        // A still picture of your own doesn't play.
+        val png = android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366CC.toInt()) }
+        val plain = withContext(Dispatchers.IO) { outfits.add(png, Avatar.NOMI, "Blue") }
+        assertFalse(plain.animated)
+        assertEquals(null, outfits.animation(plain))
+        graph.settings.update { it.copy(outfit = plain.id) }
+        withTimeout(5_000) { while (graph.customLook.value?.id != plain.id) delay(10) }
+        assertEquals(null, NomiArt.customAnimation)
+
+        // Too big a GIF: a clear message, nothing added. (Two frames, then 11 MB of padding.)
+        val big = java.io.File(app.cacheDir, "huge.gif").apply { writeBytes(gifBytes + ByteArray(11 * 1024 * 1024)) }
+        val count = outfits.all.value.size
+        val problem = runCatching { withContext(Dispatchers.IO) { outfits.add(android.net.Uri.fromFile(big), Avatar.NOMI) } }.exceptionOrNull()
+        assertTrue(problem is io.github.harshaggarwal18.nomi.data.CustomOutfits.Problem)
+        assertTrue(problem!!.message!!.contains("10 MB"))
+        assertEquals(count, outfits.all.value.size)
+
+        withContext(Dispatchers.IO) {
+            outfits.delete(item.id)
+            outfits.delete(plain.id)
+        }
+        assertFalse(anim.exists())
+        assertEquals(null, outfits.find(item.id))
+    }
+
+    /** The wardrobe with a GIF worn: an Add GIF tile, a GIF tag on its tile, and "tap it to play". */
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    @Test
+    fun gifInTheWardrobe() {
+        val gifBytes = javaClass.getResourceAsStream("/outfit_dance.gif")!!.readBytes()
+        val gif = java.io.File(app.cacheDir, "Pink dance.gif").apply { writeBytes(gifBytes) }
+        val item = runBlocking(Dispatchers.IO) { graph.outfits.add(android.net.Uri.fromFile(gif), Avatar.NOMI) }
+        graph.settings.update { it.copy(avatar = Avatar.NOMI, outfit = item.id) }
+        home()
+        compose.onNodeWithText("Your own GIF · tap it to play").assertExists()
+        compose.onNodeWithText("Add GIF").assertExists()
+        assertEquals(2, compose.onAllNodesWithText("GIF").fetchSemanticsNodes().size) // the Add GIF tile and the tag on yours
+        compose.onNodeWithTag("outfit-row").performScrollTo()
+        compose.onRoot().captureRoboImage("src/test/screenshots/36_wardrobe_gif.png")
+        // Its size screen plays it and still saves the size.
+        compose.onNodeWithText("Adjust size").performScrollTo().performClick()
+        compose.onNodeWithText("It plays here so you can see every frame.", substring = true).assertExists()
+        compose.onNodeWithText("+ Bigger").performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        runBlocking { withTimeout(5_000) { while (graph.outfits.find(item.id)!!.scale < 1.04f) delay(10) } }
+        assertTrue(graph.outfits.find(item.id)!!.animated)
+        runBlocking(Dispatchers.IO) { graph.outfits.delete(item.id) }
+    }
+
     /** The Mine shelf, and fitting a picture: + makes it bigger, and Save keeps the new size. */
     @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
     @Test

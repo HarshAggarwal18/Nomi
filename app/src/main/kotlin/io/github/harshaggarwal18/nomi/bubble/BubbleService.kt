@@ -112,6 +112,9 @@ class BubbleService : Service() {
     /** Peeking further out, because something is due. */
     private var peekWide = false
     private var shownLook: Triple<Avatar, Int, NomiArt.CustomLook?>? = null
+    /** The buddy and outfit last seen, to play a GIF once when it is put on. */
+    private var wornOutfit: Pair<Avatar, Int>? = null
+    private var playWhenReady = false
 
     private val holdCheck = Runnable { handle(classifier.onHoldTimer(SystemClock.uptimeMillis())) }
 
@@ -282,6 +285,17 @@ class BubbleService : Service() {
             shownLook = look
             if (docked != 0) applyDock()
         }
+        val worn = settings.avatar to settings.outfit
+        if (worn != wornOutfit) {
+            // Not when Nomi first appears: only when you change what it wears.
+            playWhenReady = wornOutfit != null
+            wornOutfit = worn
+        }
+        // Your picture may still be opening; it plays as soon as it is ready.
+        if (playWhenReady && (settings.outfit < NomiArt.CUSTOM_FIRST || graph.customLook.value?.id == settings.outfit)) {
+            playWhenReady = false
+            playGif()
+        }
         val newSize = dp(settings.bubbleSize.dp)
         if (newSize != sizePx) {
             sizePx = newSize
@@ -412,8 +426,8 @@ class BubbleService : Service() {
             val side = docked
             setDocked(0)
             snapToEdge(animate = true)
-            // Slides back out of the edge (Lively only).
-            bubble?.play(Moment.PEEK_OUT, motion(), mirrored = side < 0)
+            // Your GIF plays; otherwise Nomi slides back out of the edge (Lively only).
+            if (!playGif()) bubble?.play(Moment.PEEK_OUT, motion(), mirrored = side < 0)
             return
         }
         if (graph.events.panelOpen.value) {
@@ -422,6 +436,13 @@ class BubbleService : Service() {
             dueReminders.value = emptySet()
             if (graph.settings.current.tapAction == TapAction.TYPE) openType() else startActivity(PanelActivity.listIntent(this))
         }
+    }
+
+    /** Plays the GIF of your own being worn, once. False if what Nomi wears isn't a GIF. */
+    private fun playGif(): Boolean {
+        val id = NomiArt.customAnimation ?: return false
+        bubble?.playOutfit(motion()) { graph.outfits.find(id)?.let { graph.outfits.animation(it) } }
+        return true
     }
 
     private fun openType() {

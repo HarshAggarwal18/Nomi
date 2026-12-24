@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.harshaggarwal18.nomi.core.Kind
 import io.github.harshaggarwal18.nomi.ui.NomiMoment
+import io.github.harshaggarwal18.nomi.ui.OutfitGif
 import io.github.harshaggarwal18.nomi.core.Moment
 import io.github.harshaggarwal18.nomi.core.PutOffChoice
 import io.github.harshaggarwal18.nomi.core.Thought
@@ -271,8 +272,14 @@ fun BigCloud(
                 onClick = onTap,
             )
             .semantics { contentDescription = "Nomi" }
+        // Wearing a GIF of your own: it plays once as the panel opens.
+        val gif = if (picture == NomiArt.CUSTOM) NomiArt.customAnimation else null
+        var gifPlayed by remember(gif) { mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(dragging) { if (dragging) gifPlayed = true }
         if (moment != null && !dragging) {
             NomiMoment(moment, 112.dp, pictureModifier, key = momentKey, rest = picture, onEnd = onMomentEnd)
+        } else if (gif != null && !gifPlayed && !dragging) {
+            OutfitGif(gif, 112.dp, pictureModifier, onEnd = { gifPlayed = true }) { NomiPicture(picture, 112.dp, pictureModifier) }
         } else {
             NomiPicture(if (dragging) NomiArt.hungry else picture, 112.dp, pictureModifier)
         }

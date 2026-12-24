@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.harshaggarwal18.nomi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.4.0"
+        versionCode = 19
+        versionName = "1.5.0"
         // SQLCipher brings a native library per CPU type; phones are ARM, so only those are kept.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

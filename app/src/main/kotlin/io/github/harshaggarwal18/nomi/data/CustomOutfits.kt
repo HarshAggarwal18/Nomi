@@ -7,12 +7,15 @@ import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.AnimatedImageDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Log
 import android.util.LruCache
+import io.github.harshaggarwal18.nomi.core.AnimatedPicture
 import io.github.harshaggarwal18.nomi.core.OutfitFit
+import io.github.harshaggarwal18.nomi.ui.FittedDrawable
 import io.github.harshaggarwal18.nomi.ui.NomiArt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +32,9 @@ import java.nio.ByteBuffer
  * The picture is copied in (trimmed of empty edges, at most 512 px) so the original file can
  * go; the copy and the list of names and sizes are both encrypted with the [Vault]'s file key.
  * Size and position are kept apart from the picture, so changing them never loses quality.
+ *
+ * A moving picture (animated GIF or WebP) is kept whole as well, encrypted, next to a still of
+ * its first frame. Its edges are not trimmed, so the still and every frame line up.
  */
 class CustomOutfits(private val context: Context, private val vault: Vault) {
 
@@ -41,6 +47,8 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
         /** Moved right and down, as a fraction of the bubble, -0.5 to 0.5. */
         val dx: Float = 0f,
         val dy: Float = 0f,
+        /** A GIF or animated WebP: plays once when tapped or put on. */
+        val animated: Boolean = false,
     )
 
     class Problem(message: String) : Exception(message)
@@ -78,15 +86,72 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
             }
             out.toByteArray()
         } ?: throw Problem("Couldn't open that picture.")
+        if (AnimatedPicture.kind(bytes) != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (bytes.size > MAX_ANIMATED_BYTES) throw Problem("That GIF is too big. Pick one under 10 MB.")
+            val first = decode(bytes) ?: throw Problem("That GIF is damaged, so Nomi can't play it.")
+            return addAnimated(bytes, first, avatar, OutfitFit.nameFrom(name, fallback = "My GIF"))
+        }
         val bitmap = decode(bytes) ?: throw Problem("That file isn't a picture Nomi can read. Try a PNG.")
         return add(bitmap, avatar, OutfitFit.nameFrom(name))
     }
+
+    /** Adds a moving picture: [bytes] as they were, and [firstFrame] as its still. */
+    fun addAnimated(bytes: ByteArray, firstFrame: Bitmap, avatar: Avatar, name: String): Item {
+        if (_all.value.size >= MAX_ITEMS) throw Problem("You have $MAX_ITEMS of your own already. Delete one to add another.")
+        // Not trimmed: frames can move into the edges the first one leaves empty.
+        val still = shrink(firstFrame.copy(Bitmap.Config.ARGB_8888, false) ?: throw Problem("That GIF is damaged, so Nomi can't play it."), KEEP_PX)
+        val id = nextId()
+        val png = ByteArrayOutputStream().also { still.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        dir.mkdirs()
+        File(dir, "$id.anim.nomi").writeBytes(vault.sealBytes(bytes))
+        File(dir, "$id.png.nomi").writeBytes(vault.sealBytes(png))
+        pictures.put(id, still)
+        val item = Item(id, avatar, name.ifBlank { "My GIF" }, animated = true)
+        save(_all.value + item)
+        return item
+    }
+
+    /**
+     * The moving picture of [item], sized and placed as you set it, ready to play; null if it
+     * is a still one, its file is gone, or the phone is older than Android 9. Runs off the main thread.
+     */
+    fun animation(item: Item): FittedDrawable? {
+        if (!item.animated || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        val bytes = animationBytes(item.id) ?: return null
+        val drawable = runCatching {
+            ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                // Frames are drawn at most this big, which keeps memory small on any GIF.
+                val longest = maxOf(info.size.width, info.size.height)
+                var sample = 1
+                while (longest / (sample * 2) >= KEEP_PX) sample *= 2
+                decoder.setTargetSampleSize(sample)
+            }
+        }.onFailure { Log.w(TAG, "Couldn't play outfit ${item.id}", it) }.getOrNull()
+        if (drawable !is AnimatedImageDrawable) return null
+        return FittedDrawable(drawable, item.scale, item.dx, item.dy)
+    }
+
+    /** The last moving picture opened, kept so tapping again doesn't decrypt it again. */
+    private var lastAnimation: Pair<Int, ByteArray>? = null
+
+    private fun animationBytes(id: Int): ByteArray? {
+        synchronized(this) { lastAnimation?.takeIf { it.first == id }?.let { return it.second } }
+        val file = File(dir, "$id.anim.nomi")
+        if (!file.exists()) return null
+        val bytes = runCatching { vault.openBytes(file.readBytes()) }
+            .onFailure { Log.w(TAG, "Couldn't open outfit $id", it) }.getOrNull() ?: return null
+        synchronized(this) { lastAnimation = id to bytes }
+        return bytes
+    }
+
+    private fun nextId(): Int =
+        (_all.value.maxOfOrNull { it.id } ?: (NomiArt.CUSTOM_FIRST - 1)).coerceAtLeast(NomiArt.CUSTOM_FIRST - 1) + 1
 
     /** Adds a picture already in memory. */
     fun add(bitmap: Bitmap, avatar: Avatar, name: String): Item {
         if (_all.value.size >= MAX_ITEMS) throw Problem("You have $MAX_ITEMS of your own already. Delete one to add another.")
         val picture = prepare(bitmap) ?: throw Problem("That picture is empty: every pixel is see-through.")
-        val id = (_all.value.maxOfOrNull { it.id } ?: (NomiArt.CUSTOM_FIRST - 1)).coerceAtLeast(NomiArt.CUSTOM_FIRST - 1) + 1
+        val id = nextId()
         val png = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         dir.mkdirs()
         File(dir, "$id.png.nomi").writeBytes(vault.sealBytes(png))
@@ -109,6 +174,8 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
 
     fun delete(id: Int) {
         File(dir, "$id.png.nomi").delete()
+        File(dir, "$id.anim.nomi").delete()
+        synchronized(this) { if (lastAnimation?.first == id) lastAnimation = null }
         pictures.remove(id)
         synchronized(themes) { themes.remove(id) }
         renders.snapshot().keys.filter { it.startsWith("$id:") }.forEach { renders.remove(it) }
@@ -164,7 +231,7 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
         if (outfit < NomiArt.CUSTOM_FIRST) return null
         val item = find(outfit)?.takeIf { it.avatar == avatar } ?: return null
         val picture = rendered(item) ?: return null
-        return NomiArt.CustomLook(item.id, item.name, picture)
+        return NomiArt.CustomLook(item.id, item.name, picture, item.animated)
     }
 
     // ---------- inside ----------
@@ -222,6 +289,7 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
                 scale = OutfitFit.scale(o.optDouble("scale", 1.0).toFloat()),
                 dx = OutfitFit.shift(o.optDouble("dx", 0.0).toFloat()),
                 dy = OutfitFit.shift(o.optDouble("dy", 0.0).toFloat()),
+                animated = o.optBoolean("animated", false),
             )
         }
     }.onFailure { Log.w(TAG, "Couldn't read your outfits", it) }.getOrDefault(emptyList())
@@ -232,7 +300,8 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
             json.put(
                 JSONObject()
                     .put("id", it.id).put("avatar", it.avatar.name).put("name", it.name)
-                    .put("scale", it.scale.toDouble()).put("dx", it.dx.toDouble()).put("dy", it.dy.toDouble()),
+                    .put("scale", it.scale.toDouble()).put("dx", it.dx.toDouble()).put("dy", it.dy.toDouble())
+                    .put("animated", it.animated),
             )
         }
         dir.mkdirs()
@@ -253,6 +322,7 @@ class CustomOutfits(private val context: Context, private val vault: Vault) {
         }
         const val MAX_ITEMS = 40
         const val MAX_FILE_BYTES = 25 * 1024 * 1024
+        const val MAX_ANIMATED_BYTES = 10 * 1024 * 1024
         private const val WORK_PX = 1024
         private const val KEEP_PX = 512
         const val RENDER_PX = 384
